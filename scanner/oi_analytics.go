@@ -500,12 +500,8 @@ func timeToExpiryYears(snapTime, expiry time.Time) float64 {
 	if expiry.IsZero() {
 		return 4.0 / 365.0
 	}
-	expClose := time.Date(expiry.Year(), expiry.Month(), expiry.Day(), 15, 30, 0, 0, data.ISTLocation)
-	remHours := expClose.Sub(snapTime).Hours()
-	if remHours < 1.0 {
-		remHours = 1.0
-	}
-	return remHours / (365.0 * 24.0)
+	dteDays := math.Max(1.0, expiry.Sub(snapTime).Hours()/24.0)
+	return dteDays / 365.0
 }
 
 func BuildThreeStrikeView(
