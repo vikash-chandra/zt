@@ -2145,6 +2145,11 @@ func (tb *TradingBot) handleConfigSave(w http.ResponseWriter, r *http.Request) {
 		req.OptionsConfigs[i].LastNewTradeTime = data.NormalizeTimeHHMMSS(req.OptionsConfigs[i].LastNewTradeTime)
 		req.OptionsConfigs[i].AutoSquareOffTime = data.NormalizeTimeHHMMSS(req.OptionsConfigs[i].AutoSquareOffTime)
 		req.OptionsConfigs[i].SuperTrendCutoffTime = data.NormalizeTimeHHMMSS(req.OptionsConfigs[i].SuperTrendCutoffTime)
+		if req.OptionsConfigs[i].TradeStartTime != "" {
+			req.OptionsConfigs[i].TradeStartTime = data.NormalizeTimeHHMMSS(req.OptionsConfigs[i].TradeStartTime)
+		} else {
+			req.OptionsConfigs[i].TradeStartTime = "09:20:00"
+		}
 	}
 
 	if len(req.OptionsConfigs) > 0 && tb.db != nil {
@@ -2170,6 +2175,7 @@ func (tb *TradingBot) handleConfigSave(w http.ResponseWriter, r *http.Request) {
 		if mgr := tb.GetOptionsPosManager(spec.Name); mgr != nil {
 			mgr.UpdateConfig(&cfgCopy)
 		}
+		tb.syncOIOptionsConfig(&cfgCopy)
 	}
 	tOptDone := time.Now()
 

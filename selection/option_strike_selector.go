@@ -326,3 +326,140 @@ func (s *OptionStrikeSelector) SelectStrikeByTargetPremium(
 func (s *OptionStrikeSelector) SelectOTMStrike(indexSymbol string, indexSpot float64, trend string) (*OptionStrikeResult, error) {
 	return s.SelectStrikeByTargetPremium(indexSymbol, indexSpot, trend, 100.0, "MONTHLY", 7, nil)
 }
+
+// SelectATMOrITMStrike selects an ATM or 1-ITM Call/Put contract for option buying.
+// strikeMode: "ATM" or "1_ITM" (default "1_ITM").
+// rollover0DTE: if true and today is expiry day, skips today's expiry and picks the next available expiry.
+func (s *OptionStrikeSelector) SelectATMOrITMStrike(
+	indexSymbol string,
+	indexSpot float64,
+	optionType string,
+	strikeMode string,
+	expiryType string,
+	rolloverDays int,
+	rollover0DTE bool,
+	broker data.BrokerClient,
+) (*OptionStrikeResult, error) {
+	if indexSpot <= 0 {
+		return nil, fmt.Errorf("invalid index spot price: %f", indexSpot)
+	}
+	spec, _ := data.ResolveIndexSpec(indexSymbol)
+	step := spec.StrikeStep
+	if step <= 0 {
+		step = 50.0
+	}
+
+	atmStrike := math.Round(indexSpot/step) * step
+	optType := strings.ToUpper(strings.TrimSpace(optionType))
+	if optType != "CE" && optType != "PE" {
+		optType = "CE"
+	}
+
+	targetStrike := atmStrike
+	if strings.ToUpper(strings.TrimSpace(strikeMode)) == "1_ITM" {
+		if optType == "CE" {
+			targetStrike = atmStrike - step
+		} else {
+			targetStrike = atmStrike + step
+		}
+	}
+
+	nowIST := data.NowIST()
+	todayStr := nowIST.Format("2006-01-02")
+	var expiryDate time.Time
+	var optionSymbol string
+
+	if s.secMaster != nil {
+		chain, err := s.secMaster.GetIndexOptionChain(context.Background(), spec.Name, optType, expiryType, rolloverDays)
+		if err == nil && len(chain) > 0 {
+			// Group by expiry and pick nearest valid expiry (skipping today if rollover0DTE)
+			var chosenExp time.Time
+			for _, inst := range chain {
+				if inst.Expiry.IsZero() {
+					continue
+				}
+				expIST := data.NormalizeToIST(inst.Expiry)
+				if rollover0DTE && expIST.Format("2006-01-02") == todayStr {
+					continue
+				}
+				if chosenExp.IsZero() || expIST.Before(chosenExp) {
+					chosenExp = expIST
+				}
+			}
+			if !chosenExp.IsZero() {
+				expiryDate = chosenExp
+				bestDiff := 1e9
+				for _, inst := range chain {
+					expIST := data.NormalizeToIST(inst.Expiry)
+					if expIST.Format("2006-01-02") != chosenExp.Format("2006-01-02") {
+						continue
+					}
+					d := math.Abs(inst.Strike - targetStrike)
+					if d < bestDiff {
+						bestDiff = d
+						optionSymbol = inst.TradingSymbol
+						targetStrike = inst.Strike
+					}
+				}
+			}
+		}
+	}
+
+	if optionSymbol == "" {
+		if expiryDate.IsZero() {
+			if strings.ToUpper(expiryType) == "MONTHLY" {
+				expiryDate = GetMonthlyExpiryDateForIndex(nowIST, rolloverDays, spec.ExpiryWeekday)
+			} else {
+				expStr := data.GetUpcomingOptionExpiry(nowIST)
+				if parsed, err := time.ParseInLocation("2006-01-02", expStr, data.ISTLocation); err == nil {
+					expiryDate = parsed
+				} else {
+					expiryDate = nowIST
+				}
+			}
+		}
+		if strings.ToUpper(expiryType) == "MONTHLY" || IsLastExpiryOfMonth(expiryDate, spec.ExpiryWeekday) {
+			optionSymbol = FormatMonthlyOptionSymbol(spec.CleanPrefix, expiryDate, targetStrike, optType)
+		} else {
+			yearStr := expiryDate.Format("06")
+			m := expiryDate.Month()
+			monthStr := fmt.Sprintf("%d", m)
+			switch m {
+			case time.October:
+				monthStr = "O"
+			case time.November:
+				monthStr = "N"
+			case time.December:
+				monthStr = "D"
+			}
+			optionSymbol = fmt.Sprintf("%s%s%s%s%.0f%s", spec.CleanPrefix, yearStr, monthStr, expiryDate.Format("02"), targetStrike, optType)
+		}
+	}
+
+	ltp := 0.0
+	if broker != nil && optionSymbol != "" {
+		key := spec.OptionsExchange + ":" + optionSymbol
+		if quotes, err := broker.GetQuote(key); err == nil {
+			if q, ok := quotes[key]; ok {
+				if q.LastPrice > 0 {
+					ltp = q.LastPrice
+				} else if q.OHLC.Close > 0 {
+					ltp = q.OHLC.Close
+				}
+			}
+		}
+	}
+
+	return &OptionStrikeResult{
+		IndexSymbol:  spec.Name,
+		IndexSpot:    indexSpot,
+		BaseStrike:   atmStrike,
+		StrikeOffset: math.Abs(targetStrike - atmStrike),
+		OptionType:   optType,
+		TargetStrike: targetStrike,
+		OptionSymbol: optionSymbol,
+		Exchange:     spec.OptionsExchange,
+		ExpiryDate:   expiryDate.Format("2006-01-02"),
+		SelectedLTP:  ltp,
+	}, nil
+}

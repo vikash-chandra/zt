@@ -308,6 +308,9 @@ func (tb *TradingBot) RefreshFOSnapshotForSymbol(ctx context.Context, symbol str
 	if tb.db != nil && len(dbSnapshots) > 0 && hhmmSnap >= "09:16" && hhmmSnap <= "15:45" {
 		_ = tb.db.SaveFOStrikeOISnapshots(ctx, dbSnapshots)
 	}
+	if tb.oiDeltaBuffer != nil && len(dbSnapshots) > 0 && hhmmSnap >= "09:16" && hhmmSnap <= "15:45" {
+		tb.oiDeltaBuffer.IngestSnapshots(sym, dbSnapshots, false)
+	}
 
 	tb.ifpMu.Lock()
 	if tb.foLastFetch == nil {

@@ -1583,8 +1583,98 @@ type OptionsIndexConfig struct {
 	SuperTrendCutoffTime    string    `json:"supertrend_cutoff_time"`
 	MaxTradesPerDay         int       `json:"max_trades_per_day"`
 	StrikeCandidatePoolSize int       `json:"strike_candidate_pool_size"`
+	TradeStartTime          string    `json:"trade_start_time"`
+	LimitBufferPct          float64   `json:"limit_buffer_pct"`
+	OIIsActive              bool      `json:"oi_is_active"`
+	OIIsLive                bool      `json:"oi_is_live"`
+	OIStrikeMode            string    `json:"oi_strike_mode"`
+	OIRollover0DTE          bool      `json:"oi_rollover_0dte"`
+	OICandleTF              string    `json:"oi_candle_tf"`
+	OIIntervalMin           int       `json:"oi_interval_min"`
+	OIStrikeStep            float64   `json:"oi_strike_step"`
+	OIShiftBuffer           float64   `json:"oi_shift_buffer"`
+	OIThreshold             int64     `json:"oi_threshold"`
+	OILookbackCount         int       `json:"oi_lookback_count"`
+	OISpikeBars             int       `json:"oi_spike_bars"`
+	OIPEBreakdownMin        float64   `json:"oi_pe_breakdown_min"`
+	OICEATouchBuffer        float64   `json:"oi_ce_a_touch_buffer"`
+	OICEAMaxPullback        float64   `json:"oi_ce_a_max_pullback"`
+	OICEAMinRetraceCandles  int       `json:"oi_ce_a_min_retrace_candles"`
+	OICEAMaxCloseAbove      float64   `json:"oi_ce_a_max_close_above"`
+	OICEBMaxBreakout        float64   `json:"oi_ce_b_max_breakout"`
+	OICEBRetestWindow       int       `json:"oi_ce_b_retest_window"`
+	OICEBMinBodyPct         float64   `json:"oi_ce_b_min_body_pct"`
+	OISpotSLPoints          float64   `json:"oi_spot_sl_points"`
+	OIGannTargetLevel       int       `json:"oi_gann_target_level"`
+	OIGannPartialPct        float64   `json:"oi_gann_partial_pct"`
+	OISLPct                 float64   `json:"oi_sl_pct"`
+	OITimeStopMin           int       `json:"oi_time_stop_min"`
+	OIReentryCooldownCandles int      `json:"oi_reentry_cooldown_candles"`
 	CreatedAt               time.Time `json:"created_at"`
 	UpdatedAt               time.Time `json:"updated_at"`
+}
+
+const optionsIndexConfigSelectCols = `
+	index_symbol, is_active, is_live, base_lot_size, max_multiplier, multiplier_on_reversal,
+	target_entry_premium, expiry_type, next_month_days, sl_pct,
+	trail_sl_enabled, trail_sl_pct, COALESCE(trail_sl_buffer_pct, 5.0),
+	COALESCE(trail_sl_buffer_ticks, 30), COALESCE(sl_buffer_ticks, 2),
+	COALESCE(master_candle_buffer_ticks, 0),
+	st1_period, st1_multiplier, st2_period, st2_multiplier,
+	st3_period, st3_multiplier, last_new_trade_time, auto_square_off_time, supertrend_cutoff_time,
+	COALESCE(max_trades_per_day, 10),
+	COALESCE(strike_candidate_pool_size, 25),
+	COALESCE(trade_start_time, '09:20:00'),
+	COALESCE(limit_buffer_pct, 5.0),
+	COALESCE(oi_is_active, false),
+	COALESCE(oi_is_live, false),
+	COALESCE(oi_strike_mode, '1_ITM'),
+	COALESCE(oi_rollover_0dte, true),
+	COALESCE(oi_candle_tf, '1m'),
+	COALESCE(oi_interval_min, 3),
+	COALESCE(oi_strike_step, 100.0),
+	COALESCE(oi_shift_buffer, 30.0),
+	COALESCE(oi_threshold, 1500000),
+	COALESCE(oi_lookback_count, 3),
+	COALESCE(oi_spike_bars, 2),
+	COALESCE(oi_pe_breakdown_min, 5.0),
+	COALESCE(oi_ce_a_touch_buffer, 5.0),
+	COALESCE(oi_ce_a_max_pullback, 50.0),
+	COALESCE(oi_ce_a_min_retrace_candles, 20),
+	COALESCE(oi_ce_a_max_close_above, 20.0),
+	COALESCE(oi_ce_b_max_breakout, 30.0),
+	COALESCE(oi_ce_b_retest_window, 5),
+	COALESCE(oi_ce_b_min_body_pct, 0.60),
+	COALESCE(oi_spot_sl_points, 25.0),
+	COALESCE(oi_gann_target_level, 2),
+	COALESCE(oi_gann_partial_pct, 50.0),
+	COALESCE(oi_sl_pct, 30.0),
+	COALESCE(oi_time_stop_min, 30),
+	COALESCE(oi_reentry_cooldown_candles, 5),
+	created_at, updated_at`
+
+func scanOptionsIndexConfig(row interface{ Scan(dest ...interface{}) error }) (OptionsIndexConfig, error) {
+	var cfg OptionsIndexConfig
+	err := row.Scan(
+		&cfg.IndexSymbol, &cfg.IsActive, &cfg.IsLive, &cfg.BaseLotSize, &cfg.MaxMultiplier, &cfg.MultiplierOnReversal,
+		&cfg.TargetEntryPremium, &cfg.ExpiryType, &cfg.NextMonthDays, &cfg.SLPct,
+		&cfg.TrailSLEnabled, &cfg.TrailSLPct, &cfg.TrailSLBufferPct,
+		&cfg.TrailSLBufferTicks, &cfg.SLBufferTicks, &cfg.MasterCandleBufferTicks,
+		&cfg.ST1Period, &cfg.ST1Multiplier, &cfg.ST2Period, &cfg.ST2Multiplier,
+		&cfg.ST3Period, &cfg.ST3Multiplier, &cfg.LastNewTradeTime, &cfg.AutoSquareOffTime, &cfg.SuperTrendCutoffTime,
+		&cfg.MaxTradesPerDay,
+		&cfg.StrikeCandidatePoolSize,
+		&cfg.TradeStartTime, &cfg.LimitBufferPct,
+		&cfg.OIIsActive, &cfg.OIIsLive, &cfg.OIStrikeMode, &cfg.OIRollover0DTE,
+		&cfg.OICandleTF, &cfg.OIIntervalMin, &cfg.OIStrikeStep, &cfg.OIShiftBuffer,
+		&cfg.OIThreshold, &cfg.OILookbackCount, &cfg.OISpikeBars, &cfg.OIPEBreakdownMin,
+		&cfg.OICEATouchBuffer, &cfg.OICEAMaxPullback, &cfg.OICEAMinRetraceCandles, &cfg.OICEAMaxCloseAbove,
+		&cfg.OICEBMaxBreakout, &cfg.OICEBRetestWindow, &cfg.OICEBMinBodyPct,
+		&cfg.OISpotSLPoints, &cfg.OIGannTargetLevel, &cfg.OIGannPartialPct, &cfg.OISLPct,
+		&cfg.OITimeStopMin, &cfg.OIReentryCooldownCandles,
+		&cfg.CreatedAt, &cfg.UpdatedAt,
+	)
+	return cfg, err
 }
 
 // GetOptionsIndexConfig retrieves configuration for a specific index symbol
@@ -1594,33 +1684,8 @@ func (d *Database) GetOptionsIndexConfig(ctx context.Context, indexSymbol string
 	}
 
 	spec, _ := ResolveIndexSpec(indexSymbol)
-	query := `
-		SELECT index_symbol, is_active, is_live, base_lot_size, max_multiplier, multiplier_on_reversal,
-		       target_entry_premium, expiry_type, next_month_days, sl_pct,
-		       trail_sl_enabled, trail_sl_pct, COALESCE(trail_sl_buffer_pct, 5.0),
-		       COALESCE(trail_sl_buffer_ticks, 30), COALESCE(sl_buffer_ticks, 2),
-		       COALESCE(master_candle_buffer_ticks, 0),
-		       st1_period, st1_multiplier, st2_period, st2_multiplier,
-		       st3_period, st3_multiplier, last_new_trade_time, auto_square_off_time, supertrend_cutoff_time,
-		       COALESCE(max_trades_per_day, 10),
-		       COALESCE(strike_candidate_pool_size, 25),
-		       created_at, updated_at
-		FROM options_index_configs
-		WHERE index_symbol = $1 OR index_symbol = $2
-		LIMIT 1
-	`
-	var cfg OptionsIndexConfig
-	err := d.conn.QueryRowContext(ctx, query, indexSymbol, spec.Name).Scan(
-		&cfg.IndexSymbol, &cfg.IsActive, &cfg.IsLive, &cfg.BaseLotSize, &cfg.MaxMultiplier, &cfg.MultiplierOnReversal,
-		&cfg.TargetEntryPremium, &cfg.ExpiryType, &cfg.NextMonthDays, &cfg.SLPct,
-		&cfg.TrailSLEnabled, &cfg.TrailSLPct, &cfg.TrailSLBufferPct,
-		&cfg.TrailSLBufferTicks, &cfg.SLBufferTicks, &cfg.MasterCandleBufferTicks,
-		&cfg.ST1Period, &cfg.ST1Multiplier, &cfg.ST2Period, &cfg.ST2Multiplier,
-		&cfg.ST3Period, &cfg.ST3Multiplier, &cfg.LastNewTradeTime, &cfg.AutoSquareOffTime, &cfg.SuperTrendCutoffTime,
-		&cfg.MaxTradesPerDay,
-		&cfg.StrikeCandidatePoolSize,
-		&cfg.CreatedAt, &cfg.UpdatedAt,
-	)
+	query := "SELECT " + optionsIndexConfigSelectCols + " FROM options_index_configs WHERE index_symbol = $1 OR index_symbol = $2 LIMIT 1"
+	cfg, err := scanOptionsIndexConfig(d.conn.QueryRowContext(ctx, query, indexSymbol, spec.Name))
 	if err != nil {
 		return nil, err
 	}
@@ -1633,20 +1698,7 @@ func (d *Database) GetAllOptionsIndexConfigs(ctx context.Context) ([]OptionsInde
 		return nil, fmt.Errorf("database connection is nil")
 	}
 
-	query := `
-		SELECT index_symbol, is_active, is_live, base_lot_size, max_multiplier, multiplier_on_reversal,
-		       target_entry_premium, expiry_type, next_month_days, sl_pct,
-		       trail_sl_enabled, trail_sl_pct, COALESCE(trail_sl_buffer_pct, 5.0),
-		       COALESCE(trail_sl_buffer_ticks, 30), COALESCE(sl_buffer_ticks, 2),
-		       COALESCE(master_candle_buffer_ticks, 0),
-		       st1_period, st1_multiplier, st2_period, st2_multiplier,
-		       st3_period, st3_multiplier, last_new_trade_time, auto_square_off_time, supertrend_cutoff_time,
-		       COALESCE(max_trades_per_day, 10),
-		       COALESCE(strike_candidate_pool_size, 25),
-		       created_at, updated_at
-		FROM options_index_configs
-		ORDER BY index_symbol ASC
-	`
+	query := "SELECT " + optionsIndexConfigSelectCols + " FROM options_index_configs ORDER BY index_symbol ASC"
 	rows, err := d.conn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
@@ -1655,18 +1707,7 @@ func (d *Database) GetAllOptionsIndexConfigs(ctx context.Context) ([]OptionsInde
 
 	var results []OptionsIndexConfig
 	for rows.Next() {
-		var cfg OptionsIndexConfig
-		if err := rows.Scan(
-			&cfg.IndexSymbol, &cfg.IsActive, &cfg.IsLive, &cfg.BaseLotSize, &cfg.MaxMultiplier, &cfg.MultiplierOnReversal,
-			&cfg.TargetEntryPremium, &cfg.ExpiryType, &cfg.NextMonthDays, &cfg.SLPct,
-			&cfg.TrailSLEnabled, &cfg.TrailSLPct, &cfg.TrailSLBufferPct,
-			&cfg.TrailSLBufferTicks, &cfg.SLBufferTicks, &cfg.MasterCandleBufferTicks,
-			&cfg.ST1Period, &cfg.ST1Multiplier, &cfg.ST2Period, &cfg.ST2Multiplier,
-			&cfg.ST3Period, &cfg.ST3Multiplier, &cfg.LastNewTradeTime, &cfg.AutoSquareOffTime, &cfg.SuperTrendCutoffTime,
-			&cfg.MaxTradesPerDay,
-			&cfg.StrikeCandidatePoolSize,
-			&cfg.CreatedAt, &cfg.UpdatedAt,
-		); err == nil {
+		if cfg, err := scanOptionsIndexConfig(rows); err == nil {
 			results = append(results, cfg)
 		}
 	}
@@ -1698,8 +1739,23 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 			st3_period, st3_multiplier, last_new_trade_time, auto_square_off_time, supertrend_cutoff_time,
 			max_trades_per_day,
 			strike_candidate_pool_size,
+			trade_start_time, limit_buffer_pct,
+			oi_is_active, oi_is_live, oi_strike_mode, oi_rollover_0dte,
+			oi_candle_tf, oi_interval_min, oi_strike_step, oi_shift_buffer,
+			oi_threshold, oi_lookback_count, oi_spike_bars, oi_pe_breakdown_min,
+			oi_ce_a_touch_buffer, oi_ce_a_max_pullback, oi_ce_a_min_retrace_candles, oi_ce_a_max_close_above,
+			oi_ce_b_max_breakout, oi_ce_b_retest_window, oi_ce_b_min_body_pct,
+			oi_spot_sl_points, oi_gann_target_level, oi_gann_partial_pct, oi_sl_pct,
+			oi_time_stop_min, oi_reentry_cooldown_candles,
 			updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, NOW())
+		) VALUES (
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+			$11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
+			$21, $22, $23, $24, $25, $26, $27, $28, $29, $30,
+			$31, $32, $33, $34, $35, $36, $37, $38, $39, $40,
+			$41, $42, $43, $44, $45, $46, $47, $48, $49, $50,
+			$51, $52, $53, $54, NOW()
+		)
 		ON CONFLICT (index_symbol) DO UPDATE SET
 			is_active = EXCLUDED.is_active,
 			is_live = EXCLUDED.is_live,
@@ -1727,6 +1783,33 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 			supertrend_cutoff_time = EXCLUDED.supertrend_cutoff_time,
 			max_trades_per_day = EXCLUDED.max_trades_per_day,
 			strike_candidate_pool_size = EXCLUDED.strike_candidate_pool_size,
+			trade_start_time = EXCLUDED.trade_start_time,
+			limit_buffer_pct = EXCLUDED.limit_buffer_pct,
+			oi_is_active = EXCLUDED.oi_is_active,
+			oi_is_live = EXCLUDED.oi_is_live,
+			oi_strike_mode = EXCLUDED.oi_strike_mode,
+			oi_rollover_0dte = EXCLUDED.oi_rollover_0dte,
+			oi_candle_tf = EXCLUDED.oi_candle_tf,
+			oi_interval_min = EXCLUDED.oi_interval_min,
+			oi_strike_step = EXCLUDED.oi_strike_step,
+			oi_shift_buffer = EXCLUDED.oi_shift_buffer,
+			oi_threshold = EXCLUDED.oi_threshold,
+			oi_lookback_count = EXCLUDED.oi_lookback_count,
+			oi_spike_bars = EXCLUDED.oi_spike_bars,
+			oi_pe_breakdown_min = EXCLUDED.oi_pe_breakdown_min,
+			oi_ce_a_touch_buffer = EXCLUDED.oi_ce_a_touch_buffer,
+			oi_ce_a_max_pullback = EXCLUDED.oi_ce_a_max_pullback,
+			oi_ce_a_min_retrace_candles = EXCLUDED.oi_ce_a_min_retrace_candles,
+			oi_ce_a_max_close_above = EXCLUDED.oi_ce_a_max_close_above,
+			oi_ce_b_max_breakout = EXCLUDED.oi_ce_b_max_breakout,
+			oi_ce_b_retest_window = EXCLUDED.oi_ce_b_retest_window,
+			oi_ce_b_min_body_pct = EXCLUDED.oi_ce_b_min_body_pct,
+			oi_spot_sl_points = EXCLUDED.oi_spot_sl_points,
+			oi_gann_target_level = EXCLUDED.oi_gann_target_level,
+			oi_gann_partial_pct = EXCLUDED.oi_gann_partial_pct,
+			oi_sl_pct = EXCLUDED.oi_sl_pct,
+			oi_time_stop_min = EXCLUDED.oi_time_stop_min,
+			oi_reentry_cooldown_candles = EXCLUDED.oi_reentry_cooldown_candles,
 			updated_at = NOW()
 	`
 	stmt, err := tx.PrepareContext(ctx, query)
@@ -1752,6 +1835,66 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 		if cfg.StrikeCandidatePoolSize <= 0 {
 			cfg.StrikeCandidatePoolSize = 25
 		}
+		if cfg.TradeStartTime == "" {
+			cfg.TradeStartTime = "09:20:00"
+		}
+		if cfg.LimitBufferPct <= 0 {
+			cfg.LimitBufferPct = 5.0
+		}
+		if cfg.OIStrikeMode == "" {
+			cfg.OIStrikeMode = "1_ITM"
+		}
+		if cfg.OICandleTF == "" {
+			cfg.OICandleTF = "1m"
+		}
+		if cfg.OIIntervalMin <= 0 {
+			cfg.OIIntervalMin = 3
+		}
+		if cfg.OIStrikeStep <= 0 {
+			cfg.OIStrikeStep = 100.0
+		}
+		if cfg.OIShiftBuffer <= 0 {
+			cfg.OIShiftBuffer = 30.0
+		}
+		if cfg.OIThreshold <= 0 {
+			cfg.OIThreshold = 1500000
+		}
+		if cfg.OILookbackCount <= 0 {
+			cfg.OILookbackCount = 3
+		}
+		if cfg.OISpikeBars <= 0 {
+			cfg.OISpikeBars = 2
+		}
+		if cfg.OIPEBreakdownMin <= 0 {
+			cfg.OIPEBreakdownMin = 5.0
+		}
+		if cfg.OICEATouchBuffer <= 0 {
+			cfg.OICEATouchBuffer = 5.0
+		}
+		if cfg.OICEAMaxPullback <= 0 {
+			cfg.OICEAMaxPullback = 50.0
+		}
+		if cfg.OICEAMinRetraceCandles <= 0 {
+			cfg.OICEAMinRetraceCandles = 20
+		}
+		if cfg.OICEAMaxCloseAbove <= 0 {
+			cfg.OICEAMaxCloseAbove = 20.0
+		}
+		if cfg.OICEBMaxBreakout <= 0 {
+			cfg.OICEBMaxBreakout = 30.0
+		}
+		if cfg.OICEBRetestWindow <= 0 {
+			cfg.OICEBRetestWindow = 5
+		}
+		if cfg.OICEBMinBodyPct <= 0 {
+			cfg.OICEBMinBodyPct = 0.60
+		}
+		if cfg.OISpotSLPoints <= 0 {
+			cfg.OISpotSLPoints = 25.0
+		}
+		if cfg.OISLPct <= 0 {
+			cfg.OISLPct = 30.0
+		}
 		spec, _ := ResolveIndexSpec(cfg.IndexSymbol)
 		if _, err := stmt.ExecContext(ctx,
 			spec.Name, cfg.IsActive, cfg.IsLive, cfg.BaseLotSize, cfg.MaxMultiplier, cfg.MultiplierOnReversal,
@@ -1762,6 +1905,14 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 			cfg.ST3Period, cfg.ST3Multiplier, cfg.LastNewTradeTime, cfg.AutoSquareOffTime, cfg.SuperTrendCutoffTime,
 			cfg.MaxTradesPerDay,
 			cfg.StrikeCandidatePoolSize,
+			cfg.TradeStartTime, cfg.LimitBufferPct,
+			cfg.OIIsActive, cfg.OIIsLive, cfg.OIStrikeMode, cfg.OIRollover0DTE,
+			cfg.OICandleTF, cfg.OIIntervalMin, cfg.OIStrikeStep, cfg.OIShiftBuffer,
+			cfg.OIThreshold, cfg.OILookbackCount, cfg.OISpikeBars, cfg.OIPEBreakdownMin,
+			cfg.OICEATouchBuffer, cfg.OICEAMaxPullback, cfg.OICEAMinRetraceCandles, cfg.OICEAMaxCloseAbove,
+			cfg.OICEBMaxBreakout, cfg.OICEBRetestWindow, cfg.OICEBMinBodyPct,
+			cfg.OISpotSLPoints, cfg.OIGannTargetLevel, cfg.OIGannPartialPct, cfg.OISLPct,
+			cfg.OITimeStopMin, cfg.OIReentryCooldownCandles,
 		); err != nil {
 			return fmt.Errorf("failed to save options config for %s: %w", cfg.IndexSymbol, err)
 		}

@@ -763,6 +763,10 @@ type TradingBot struct {
 	optionsPosMgrs                     map[string]*risk.OptionsPositionManager
 	optIndexConfigs                    map[string]*data.OptionsIndexConfig
 	optIndexConfigsMutex               sync.RWMutex
+	oiMu                               sync.RWMutex
+	oiDeltaBuffer                      *data.OIDeltaBuffer
+	oiEngines                          map[string]*strategy.OIBreakoutEngine
+	oiBuyManagers                      map[string]*risk.OptionsBuyingManager
 	sysConfigs                         map[string]map[string]string
 	sysConfigsMutex                    sync.RWMutex
 	auditAnalyzer                      *strategy.AuditAnalyzer
@@ -965,6 +969,7 @@ func NewTradingBot(cfg *config.Settings) (*TradingBot, error) {
 	// Instantiate Institutional Footprint (IFP) Intelligence Suite Engines
 	bot.volumeSurgeScanner = scanner.NewVolumeSurgeScanner(db, logger.Logger)
 	bot.foAnalyzer = scanner.NewFOAnalyzer(db, logger.Logger)
+	bot.initOIOptionsSubsystem()
 	go func() {
 		initCtx, initCancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer initCancel()
@@ -2974,11 +2979,13 @@ func (tb *TradingBot) Run() error {
 
 	// Start main loops
 	tb.wg.Add(5)
+	tb.wg.Add(6)
 	go tb.tickProcessingLoop()
 	go tb.strategyLoop()
 	go tb.orderManagementLoop()
 	go tb.monitoringLoop()
 	go tb.runOptionsBotLoop(data.ISTLocation)
+	go tb.runOIOptionsBotLoop(data.ISTLocation)
 
 	tb.wg.Add(1)
 	go tb.runDailyStrategyScheduler(data.ISTLocation)
@@ -3165,6 +3172,7 @@ func (tb *TradingBot) strategyLoop() {
 					color = "RED"
 				}
 				_ = tb.db.InsertCandle("candles_1m", candle.Token, candle.Time, candle.Open, candle.High, candle.Low, candle.Close, candle.Volume, candle.VWAP, candle.Low, candle.High, 500, color)
+				tb.onIndex1mCandleClose(candle)
 				continue
 			}
 
@@ -4009,6 +4017,7 @@ func (tb *TradingBot) startWebDashboard() {
 	mux.HandleFunc("/api/system/restart", auth.RequireRole("admin")(tb.handleSystemRestart))
 	mux.HandleFunc("/api/positions", tb.handleActivePositions)
 	mux.HandleFunc("/api/options/state", tb.handleOptionsState)
+	mux.HandleFunc("/api/options/oi/state", tb.handleOIOptionsState)
 	mux.HandleFunc("/api/options/indices", tb.handleOptionsIndices)
 	mux.HandleFunc("/api/options/reset", tb.handleOptionsReset)
 	mux.HandleFunc("/api/options/trade/trailing-sl", tb.handleOptionsTradeTrailingSL)

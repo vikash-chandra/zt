@@ -6863,7 +6863,7 @@ body.light-theme .ioi-rev-time, html.light-theme .ioi-rev-time { background: #ff
                 <div class="console-card">
                     <div class="console-tabs">
                         <div class="console-tabs-scroll">
-                            <button class="console-tab-btn active" onclick="switchConsoleTab('options-bot', this)">⚡ Options Bot (5m)</button>
+                            <button class="console-tab-btn active" onclick="switchConsoleTab('options-bot', this)">⚡ Options Trade</button>
                             <button class="console-tab-btn" id="tab-btn-indexoi" onclick="switchConsoleTab('indexoi', this)">📊 IndexOI</button>
                             <button class="console-tab-btn" onclick="switchConsoleTab('expected-move', this)">🎯 Expected Move</button>
                             <button class="console-tab-btn" onclick="switchConsoleTab('footprints', this)">👣 IFP</button>
@@ -6879,8 +6879,13 @@ body.light-theme .ioi-rev-time, html.light-theme .ioi-rev-time { background: #ff
                     </div>
                     
                     <div class="console-content">
-                        <!-- Tab: 5m SuperTrend Options Trading Bot Pane -->
+                        <!-- Tab: Options Trade Pane (SuperTrend 5m + OI Breakout 1m/3m) -->
                         <div id="console-options-bot-content" class="console-tab-pane active">
+                            <div style="display: flex; gap: 0.5rem; margin-bottom: 0.75rem; border-bottom: 1px solid var(--border-color); padding-bottom: 0.5rem;">
+                                <button id="opt-subtab-btn-st" class="index-pill-btn active" onclick="switchOptionsTradeSubTab('st', this)">📈 SuperTrend (5m)</button>
+                                <button id="opt-subtab-btn-oi" class="index-pill-btn" onclick="switchOptionsTradeSubTab('oi', this)">📊 OI Breakout (1m/3m)</button>
+                            </div>
+                            <div id="opt-subpane-st">
                             <div style="display: flex; flex-direction: column; gap: 1rem;">
                                 <!-- Top Control Bar -->
                                 <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,0.02); padding: 0.75rem 1rem; border-radius: 8px; border: 1px solid var(--border-color); flex-wrap: wrap; gap: 0.75rem;">
@@ -6981,6 +6986,84 @@ body.light-theme .ioi-rev-time, html.light-theme .ioi-rev-time { background: #ff
                                     </div>
                                 </div>
                             </div>
+                            </div><!-- End #opt-subpane-st -->
+
+                            <!-- Sub-Tab: OI Breakout (1m Spot + 3m IndexOI) -->
+                            <div id="opt-subpane-oi" style="display:none;">
+                                <div style="display: flex; flex-direction: column; gap: 1rem;">
+                                    <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,0.02); padding: 0.75rem 1rem; border-radius: 8px; border: 1px solid var(--border-color); flex-wrap: wrap; gap: 0.75rem;">
+                                        <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+                                            <h2 style="font-size: 0.875rem; font-weight: 800; margin: 0; color: #38bdf8;">
+                                                <span id="oi-opt-header-title">📊 NIFTY 50 OI Breakout (1m/3m)</span>
+                                            </h2>
+                                            <span id="oi-opt-mode-badge" style="font-size: 0.688rem; font-weight: 800; padding: 0.15rem 0.5rem; border-radius: 4px; background: rgba(234,179,8,0.2); color: #eab308; border: 1px solid rgba(234,179,8,0.4);">🟡 PAPER TRADING</span>
+                                            <span id="oi-opt-status-badge" style="font-size: 0.688rem; font-weight: 800; padding: 0.15rem 0.5rem; border-radius: 4px; background: rgba(148,163,184,0.15); color: #94a3b8; border: 1px solid rgba(148,163,184,0.3);">INACTIVE</span>
+                                        </div>
+                                        <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                                            <div id="oi-options-index-switcher" style="display: flex; gap: 0.35rem; background: var(--bg-surface); padding: 0.25rem 0.35rem; border-radius: 8px; border: 1px solid var(--border-color); flex-wrap: wrap;">
+                                                <button class="index-pill-btn active" onclick="switchOIOptionsIndex('NIFTY 50', this)">NIFTY 50</button>
+                                                <button class="index-pill-btn" onclick="switchOIOptionsIndex('NIFTY BANK', this)">BANK NIFTY</button>
+                                                <button class="index-pill-btn" onclick="switchOIOptionsIndex('BSE SENSEX', this)">SENSEX</button>
+                                                <button class="index-pill-btn" onclick="switchOIOptionsIndex('FINNIFTY', this)">FINNIFTY</button>
+                                                <button class="index-pill-btn" onclick="switchOIOptionsIndex('MIDCPNIFTY', this)">MIDCPNIFTY</button>
+                                            </div>
+                                            <input type="date" id="oi-options-date-input" style="background: var(--bg-surface); border: 1px solid var(--border-color); color: var(--text-primary); padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.75rem;" onchange="loadOIOptionsTab()">
+                                            <button class="btn btn-secondary" style="padding: 0.25rem 0.6rem; font-size: 0.75rem;" onclick="loadOIOptionsTab()">🔄 Refresh</button>
+                                        </div>
+                                    </div>
+
+                                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.75rem;">
+                                        <div style="background: var(--bg-surface); border: 1px solid var(--border-color); padding: 0.6rem 0.8rem; border-radius: 6px;">
+                                            <div style="font-size: 0.688rem; color: var(--text-muted); font-weight: 700;">ACTIVE BOX (SUPPORT – RESIST)</div>
+                                            <div id="oi-opt-box" style="font-size: 1rem; font-weight: 800; color: #38bdf8;">-- / --</div>
+                                        </div>
+                                        <div style="background: var(--bg-surface); border: 1px solid var(--border-color); padding: 0.6rem 0.8rem; border-radius: 6px;">
+                                            <div style="font-size: 0.688rem; color: var(--text-muted); font-weight: 700;">SETUP STATE</div>
+                                            <div id="oi-opt-setup-state" style="font-size: 0.875rem; font-weight: 800; color: var(--text-primary);">IDLE</div>
+                                        </div>
+                                        <div style="background: var(--bg-surface); border: 1px solid var(--border-color); padding: 0.6rem 0.8rem; border-radius: 6px;">
+                                            <div style="font-size: 0.688rem; color: var(--text-muted); font-weight: 700;">ACTIVE OPTION &amp; SPOT SL / GANN</div>
+                                            <div id="oi-opt-active-sym" style="font-size: 0.813rem; font-weight: 800; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">None</div>
+                                        </div>
+                                        <div style="background: var(--bg-surface); border: 1px solid var(--border-color); padding: 0.6rem 0.8rem; border-radius: 6px;">
+                                            <div style="font-size: 0.688rem; color: var(--text-muted); font-weight: 700;">PAPER BALANCE</div>
+                                            <div id="oi-opt-balance" style="font-size: 1rem; font-weight: 800; color: #089981;">₹1,000,000</div>
+                                        </div>
+                                        <div style="background: var(--bg-surface); border: 1px solid var(--border-color); padding: 0.6rem 0.8rem; border-radius: 6px;">
+                                            <div style="font-size: 0.688rem; color: var(--text-muted); font-weight: 700;">WIN RATE (%)</div>
+                                            <div id="oi-opt-winrate" style="font-size: 1rem; font-weight: 800; color: #eab308;">0.00%</div>
+                                        </div>
+                                        <div style="background: var(--bg-surface); border: 1px solid var(--border-color); padding: 0.6rem 0.8rem; border-radius: 6px;">
+                                            <div style="font-size: 0.688rem; color: var(--text-muted); font-weight: 700;">OI TRADES / PNL</div>
+                                            <div id="oi-opt-trades-pnl" style="font-size: 0.875rem; font-weight: 800; color: var(--text-primary);">0 Trades (₹0.00)</div>
+                                        </div>
+                                    </div>
+
+                                    <div style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.75rem;">
+                                        <h3 style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted); margin: 0 0 0.5rem 0;">Day-Wise OI Breakout Option Trades</h3>
+                                        <div style="overflow-x: auto; max-height: 250px;">
+                                            <table style="width:100%; border-collapse:collapse; font-size:0.75rem; text-align:left;">
+                                                <thead>
+                                                    <tr style="border-bottom:1px solid var(--border-color); color:var(--text-muted); font-weight:700; text-transform:uppercase; font-size:0.625rem;">
+                                                        <th style="padding:6px;">Exit Time</th>
+                                                        <th style="padding:6px;">Contract</th>
+                                                        <th style="padding:6px;">Side</th>
+                                                        <th style="padding:6px;">Qty</th>
+                                                        <th style="padding:6px;">Entry (₹)</th>
+                                                        <th style="padding:6px;">Exit (₹)</th>
+                                                        <th style="padding:6px;">Held (m)</th>
+                                                        <th style="padding:6px;">PnL (₹)</th>
+                                                        <th style="padding:6px;">Reason</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody id="oi-opt-trades-body">
+                                                    <tr><td colspan="9" style="text-align:center; padding:1rem; color:var(--text-muted);">Select OI Breakout tab to load...</td></tr>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div><!-- End #opt-subpane-oi -->
                         </div>
 
                         <!-- Tab: IndexOI Analytics Suite (Exact IndexOI DARK Theme & Tabular Layout) -->
@@ -20975,9 +21058,146 @@ body.light-theme .ioi-rev-time, html.light-theme .ioi-rev-time { background: #ff
             document.getElementById('opt-st2-m').value = cfg.st2_multiplier !== undefined ? cfg.st2_multiplier : 3.0;
             document.getElementById('opt-st3-p').value = cfg.st3_period !== undefined ? cfg.st3_period : 7;
             document.getElementById('opt-st3-m').value = cfg.st3_multiplier !== undefined ? cfg.st3_multiplier : 2.0;
+            document.getElementById('opt-trade-start').value = normalizeTimeString(cfg.trade_start_time, '09:20:00');
             document.getElementById('opt-last-trade').value = normalizeTimeString(cfg.last_new_trade_time, '14:32:00');
             document.getElementById('opt-auto-square').value = normalizeTimeString(cfg.auto_square_off_time, '15:13:00');
             document.getElementById('opt-st-cutoff').value = normalizeTimeString(cfg.supertrend_cutoff_time, '15:15:00');
+
+            // OI Breakout Strategy Settings
+            const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
+            const setVal = (id, v, def) => { const el = document.getElementById(id); if (el) el.value = (v !== undefined && v !== null && v !== '') ? v : def; };
+            setChk('opt-oi-is-active', cfg.oi_is_active);
+            setChk('opt-oi-is-live', cfg.oi_is_live);
+            setVal('opt-oi-strike-mode', cfg.oi_strike_mode, '1_ITM');
+            setChk('opt-oi-rollover-0dte', cfg.oi_rollover_0dte !== false);
+            setVal('opt-oi-spot-sl-pts', cfg.oi_spot_sl_points, 25);
+            setVal('opt-oi-gann-target', cfg.oi_gann_target_level, 2);
+            setVal('opt-oi-gann-partial', cfg.oi_gann_partial_pct, 50);
+            setVal('opt-oi-sl-pct', cfg.oi_sl_pct, 30);
+            setVal('opt-oi-time-stop', cfg.oi_time_stop_min, 30);
+            setVal('opt-oi-cooldown', cfg.oi_reentry_cooldown_candles, 5);
+            setVal('opt-oi-interval-min', cfg.oi_interval_min, 3);
+            setVal('opt-oi-strike-step', cfg.oi_strike_step, 100);
+            setVal('opt-oi-shift-buffer', cfg.oi_shift_buffer, 30);
+            setVal('opt-oi-threshold', cfg.oi_threshold, 1500000);
+            setVal('opt-oi-lookback', cfg.oi_lookback_count, 3);
+            setVal('opt-oi-spike-bars', cfg.oi_spike_bars, 2);
+            setVal('opt-oi-pe-min', cfg.oi_pe_breakdown_min, 5);
+            setVal('opt-oi-cea-touch', cfg.oi_ce_a_touch_buffer, 5);
+            setVal('opt-oi-cea-pullback', cfg.oi_ce_a_max_pullback, 50);
+            setVal('opt-oi-cea-candles', cfg.oi_ce_a_min_retrace_candles, 20);
+            setVal('opt-oi-cea-close', cfg.oi_ce_a_max_close_above, 20);
+            setVal('opt-oi-ceb-max', cfg.oi_ce_b_max_breakout, 30);
+            setVal('opt-oi-ceb-window', cfg.oi_ce_b_retest_window, 5);
+            setVal('opt-oi-ceb-body', cfg.oi_ce_b_min_body_pct, 0.60);
+        }
+
+        function switchSettingsOptStrategyTab(tab, btn) {
+            const stPane = document.getElementById('settings-opt-subpane-st');
+            const oiPane = document.getElementById('settings-opt-subpane-oi');
+            const stBtn = document.getElementById('settings-opt-subtab-st');
+            const oiBtn = document.getElementById('settings-opt-subtab-oi');
+            if (tab === 'oi') {
+                if (stPane) stPane.style.display = 'none';
+                if (oiPane) oiPane.style.display = 'block';
+                if (stBtn) stBtn.classList.remove('active');
+                if (oiBtn) oiBtn.classList.add('active');
+            } else {
+                if (stPane) stPane.style.display = 'block';
+                if (oiPane) oiPane.style.display = 'none';
+                if (oiBtn) oiBtn.classList.remove('active');
+                if (stBtn) stBtn.classList.add('active');
+            }
+        }
+
+        let activeOIOptionsIndex = 'NIFTY 50';
+        function switchOptionsTradeSubTab(tab, btn) {
+            const stPane = document.getElementById('opt-subpane-st');
+            const oiPane = document.getElementById('opt-subpane-oi');
+            const stBtn = document.getElementById('opt-subtab-btn-st');
+            const oiBtn = document.getElementById('opt-subtab-btn-oi');
+            if (tab === 'oi') {
+                if (stPane) stPane.style.display = 'none';
+                if (oiPane) oiPane.style.display = 'block';
+                if (stBtn) stBtn.classList.remove('active');
+                if (oiBtn) oiBtn.classList.add('active');
+                loadOIOptionsTab();
+            } else {
+                if (stPane) stPane.style.display = 'block';
+                if (oiPane) oiPane.style.display = 'none';
+                if (oiBtn) oiBtn.classList.remove('active');
+                if (stBtn) stBtn.classList.add('active');
+            }
+        }
+
+        function switchOIOptionsIndex(indexName, btn) {
+            activeOIOptionsIndex = indexName;
+            document.querySelectorAll('#oi-options-index-switcher .index-pill-btn').forEach(b => b.classList.remove('active'));
+            if (btn) btn.classList.add('active');
+            loadOIOptionsTab();
+        }
+
+        async function loadOIOptionsTab() {
+            const dateInput = document.getElementById('oi-options-date-input');
+            const dateStr = (dateInput && dateInput.value) ? dateInput.value : '';
+            try {
+                const res = await fetch(`/api/options/oi/state?index=${encodeURIComponent(activeOIOptionsIndex)}&date=${encodeURIComponent(dateStr)}`);
+                if (!res.ok) return;
+                const data = await res.json();
+                const titleEl = document.getElementById('oi-opt-header-title');
+                if (titleEl) titleEl.textContent = `📊 ${data.index_symbol} OI Breakout (1m/3m)`;
+                const modeEl = document.getElementById('oi-opt-mode-badge');
+                if (modeEl) modeEl.textContent = data.is_live ? '🔴 LIVE BROKER MARKET' : '🟡 PAPER TRADING';
+                const statEl = document.getElementById('oi-opt-status-badge');
+                if (statEl) statEl.textContent = data.is_active ? `🟢 ACTIVE (${data.strike_mode || '1_ITM'})` : '⚪ INACTIVE';
+
+                const es = data.engine_state || {};
+                const boxEl = document.getElementById('oi-opt-box');
+                if (boxEl) boxEl.textContent = es.initialized ? `${es.lower_strike} – ${es.upper_strike}` : 'Waiting 09:15';
+                const setupEl = document.getElementById('oi-opt-setup-state');
+                if (setupEl) {
+                    const parts = [];
+                    if (es.support_state === 'RETRACING') parts.push(`Support (${es.support_candles}/20)`);
+                    if (es.resistance_state === 'RETESTING') parts.push(`Resist (${es.resistance_candles}/5)`);
+                    setupEl.textContent = parts.length ? parts.join(' | ') : (es.cooldown_remaining > 0 ? `Cooldown (${es.cooldown_remaining}m)` : 'IDLE');
+                }
+
+                const symEl = document.getElementById('oi-opt-active-sym');
+                if (symEl) {
+                    if (data.active_position) {
+                        const p = data.active_position;
+                        symEl.textContent = `${p.option_symbol} | SpotSL: ${p.spot_sl.toFixed(1)} | OptSL: ₹${p.option_sl.toFixed(2)}`;
+                    } else {
+                        symEl.textContent = 'None';
+                    }
+                }
+                const balEl = document.getElementById('oi-opt-balance');
+                if (balEl) balEl.textContent = `₹${Math.round(data.paper_balance || 1000000).toLocaleString('en-IN')}`;
+                const wrEl = document.getElementById('oi-opt-winrate');
+                if (wrEl) wrEl.textContent = `${data.win_rate || '0.00'}%`;
+                const tpEl = document.getElementById('oi-opt-trades-pnl');
+                if (tpEl) tpEl.textContent = `${data.total_trades || 0} Trades (₹${(data.total_pnl || 0).toFixed(2)})`;
+
+                const tbody = document.getElementById('oi-opt-trades-body');
+                if (tbody) {
+                    const rows = data.trades || [];
+                    if (!rows.length) {
+                        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:1rem; color:var(--text-muted);">No OI Breakout trades recorded for this date.</td></tr>';
+                    } else {
+                        tbody.innerHTML = rows.map(r => `<tr style="border-bottom:1px solid var(--border-color);">
+                            <td style="padding:6px;">${r.created_at}</td>
+                            <td style="padding:6px; font-weight:700;">${r.symbol}</td>
+                            <td style="padding:6px;">${r.side}</td>
+                            <td style="padding:6px;">${r.quantity}</td>
+                            <td style="padding:6px;">₹${r.entry_price.toFixed(2)}</td>
+                            <td style="padding:6px;">₹${r.exit_price.toFixed(2)}</td>
+                            <td style="padding:6px;">${r.time_held_minutes}m</td>
+                            <td style="padding:6px; font-weight:700; color:${r.pnl >= 0 ? '#089981' : '#f23645'};">₹${r.pnl.toFixed(2)}</td>
+                            <td style="padding:6px;">${r.reason}</td>
+                        </tr>`).join('');
+                    }
+                }
+            } catch (e) { console.warn('loadOIOptionsTab error:', e); }
         }
 
         function collectActiveOptionIndexForm() {
@@ -21031,9 +21251,37 @@ body.light-theme .ioi-rev-time, html.light-theme .ioi-rev-time { background: #ff
             cfg.st2_multiplier = parseNumVal(document.getElementById('opt-st2-m'), 3.0);
             cfg.st3_period = parseIntVal(document.getElementById('opt-st3-p'), 7);
             cfg.st3_multiplier = parseNumVal(document.getElementById('opt-st3-m'), 2.0);
+            cfg.trade_start_time = normalizeTimeString(document.getElementById('opt-trade-start')?.value, '09:20:00');
             cfg.last_new_trade_time = normalizeTimeString(document.getElementById('opt-last-trade').value, '14:30:00');
             cfg.auto_square_off_time = normalizeTimeString(document.getElementById('opt-auto-square').value, '15:15:00');
             cfg.supertrend_cutoff_time = normalizeTimeString(document.getElementById('opt-st-cutoff').value, '15:15:00');
+
+            // OI Breakout Strategy Settings
+            const getChk = (id) => !!document.getElementById(id)?.checked;
+            cfg.oi_is_active = getChk('opt-oi-is-active');
+            cfg.oi_is_live = getChk('opt-oi-is-live');
+            cfg.oi_strike_mode = document.getElementById('opt-oi-strike-mode')?.value || '1_ITM';
+            cfg.oi_rollover_0dte = getChk('opt-oi-rollover-0dte');
+            cfg.oi_spot_sl_points = parseNumVal(document.getElementById('opt-oi-spot-sl-pts'), 25);
+            cfg.oi_gann_target_level = parseIntVal(document.getElementById('opt-oi-gann-target'), 2);
+            cfg.oi_gann_partial_pct = parseNumVal(document.getElementById('opt-oi-gann-partial'), 50);
+            cfg.oi_sl_pct = parseNumVal(document.getElementById('opt-oi-sl-pct'), 30);
+            cfg.oi_time_stop_min = parseIntVal(document.getElementById('opt-oi-time-stop'), 30);
+            cfg.oi_reentry_cooldown_candles = parseIntVal(document.getElementById('opt-oi-cooldown'), 5);
+            cfg.oi_interval_min = parseIntVal(document.getElementById('opt-oi-interval-min'), 3);
+            cfg.oi_strike_step = parseNumVal(document.getElementById('opt-oi-strike-step'), 100);
+            cfg.oi_shift_buffer = parseNumVal(document.getElementById('opt-oi-shift-buffer'), 30);
+            cfg.oi_threshold = parseIntVal(document.getElementById('opt-oi-threshold'), 1500000);
+            cfg.oi_lookback_count = parseIntVal(document.getElementById('opt-oi-lookback'), 3);
+            cfg.oi_spike_bars = parseIntVal(document.getElementById('opt-oi-spike-bars'), 2);
+            cfg.oi_pe_breakdown_min = parseNumVal(document.getElementById('opt-oi-pe-min'), 5);
+            cfg.oi_ce_a_touch_buffer = parseNumVal(document.getElementById('opt-oi-cea-touch'), 5);
+            cfg.oi_ce_a_max_pullback = parseNumVal(document.getElementById('opt-oi-cea-pullback'), 50);
+            cfg.oi_ce_a_min_retrace_candles = parseIntVal(document.getElementById('opt-oi-cea-candles'), 20);
+            cfg.oi_ce_a_max_close_above = parseNumVal(document.getElementById('opt-oi-cea-close'), 20);
+            cfg.oi_ce_b_max_breakout = parseNumVal(document.getElementById('opt-oi-ceb-max'), 30);
+            cfg.oi_ce_b_retest_window = parseIntVal(document.getElementById('opt-oi-ceb-window'), 5);
+            cfg.oi_ce_b_min_body_pct = parseNumVal(document.getElementById('opt-oi-ceb-body'), 0.60);
         }
 
         const ALL_STOCK_SELECTION_STRATEGIES = [
@@ -24556,11 +24804,59 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
 
                         <div class="kite-pane-header">
                             <div>
-                                <h3 class="kite-pane-title">SuperTrend Engine &bull; <span id="opt-current-index-title" style="color:var(--color-accent);">NIFTY 50</span></h3>
-                                <p class="kite-pane-desc">Configure lot sizing, dynamic reversal scaling, strike offset, and multi-timeframe SuperTrends.</p>
+                                <h3 class="kite-pane-title">Options Trading Engines &bull; <span id="opt-current-index-title" style="color:var(--color-accent);">NIFTY 50</span></h3>
+                                <p class="kite-pane-desc">Configure common timing/expiry controls, SuperTrend (5m), and OI Breakout (1m/3m) parameters per index.</p>
                             </div>
                         </div>
 
+                        <!-- Strategy Sub-Tab Bar inside Option Indices Settings -->
+                        <div style="display:flex; gap:8px; margin-bottom:14px; border-bottom:1px solid var(--border-color); padding-bottom:10px;">
+                            <button type="button" id="settings-opt-subtab-st" class="opt-index-pill active" onclick="switchSettingsOptStrategyTab('st', this)">📈 SuperTrend (5m)</button>
+                            <button type="button" id="settings-opt-subtab-oi" class="opt-index-pill" onclick="switchSettingsOptStrategyTab('oi', this)">📊 OI Breakout (1m/3m)</button>
+                        </div>
+
+                        <!-- Common Operational, Sizing, Expiry & Timing Settings -->
+                        <div class="kite-section-card" style="margin-bottom:16px;">
+                            <div class="kite-section-title">
+                                <span>Common Timing, Lot Sizing &amp; Expiry Settings</span>
+                            </div>
+                            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap:12px;">
+                                <div class="kite-form-row">
+                                    <div class="row-text"><span class="row-label">Base Lot Size (Qty)</span><span class="row-subtext">Contract quantity per lot</span></div>
+                                    <input type="number" id="opt-base-lot" class="kite-input" style="width:90px;" min="15" step="15" onchange="validateBaseLotInput()" onblur="validateBaseLotInput()">
+                                </div>
+                                <div class="kite-form-row">
+                                    <div class="row-text"><span class="row-label">Max Trades / Day</span><span class="row-subtext">Daily cap per index</span></div>
+                                    <input type="number" id="opt-max-trades" class="kite-input" style="width:90px;" min="1" max="50" step="1" value="10">
+                                </div>
+                                <div class="kite-form-row">
+                                    <div class="row-text"><span class="row-label">Limit Buffer (%)</span><span class="row-subtext">Aggressive limit fill buffer</span></div>
+                                    <input type="number" id="opt-limit-buffer" class="kite-input" style="width:90px;" min="0.5" max="20.0" step="0.5" value="5.0">
+                                </div>
+                                <div class="kite-form-row">
+                                    <div class="row-text"><span class="row-label">Expiry Type</span><span class="row-subtext">Monthly or Weekly</span></div>
+                                    <select id="opt-expiry-type" class="kite-select" style="width:110px;"><option value="MONTHLY">MONTHLY</option><option value="WEEKLY">WEEKLY</option></select>
+                                </div>
+                                <div class="kite-form-row">
+                                    <div class="row-text"><span class="row-label">Rollover Window (Days)</span><span class="row-subtext">Days before expiry</span></div>
+                                    <input type="number" id="opt-next-month-days" class="kite-input" style="width:90px;" min="1" max="15" step="1">
+                                </div>
+                                <div class="kite-form-row">
+                                    <div class="row-text"><span class="row-label">Trade Start Time (IST)</span><span class="row-subtext">Earliest entry (HH:MM:SS)</span></div>
+                                    <input type="text" id="opt-trade-start" class="kite-input" style="width:105px; font-family:monospace;" placeholder="09:21:00">
+                                </div>
+                                <div class="kite-form-row">
+                                    <div class="row-text"><span class="row-label">Last New Trade (IST)</span><span class="row-subtext">No new entries after</span></div>
+                                    <input type="text" id="opt-last-trade" class="kite-input" style="width:105px; font-family:monospace;" placeholder="14:32:00">
+                                </div>
+                                <div class="kite-form-row">
+                                    <div class="row-text"><span class="row-label">Auto Square-Off (IST)</span><span class="row-subtext">Hard MIS exit</span></div>
+                                    <input type="text" id="opt-auto-square" class="kite-input" style="width:105px; font-family:monospace;" placeholder="15:15:00">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="settings-opt-subpane-st">
                         <div class="kite-settings-grid">
                             <!-- Group 1: Trading Mode & Sizing -->
                             <div class="kite-section-card">
@@ -24590,13 +24886,6 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                 </div>
                                 <div class="kite-form-row">
                                     <div class="row-text">
-                                        <span class="row-label">Base Lot Size (Qty)</span>
-                                        <span class="row-subtext">Initial entry contract quantity</span>
-                                    </div>
-                                    <input type="number" id="opt-base-lot" class="kite-input" style="width:90px;" min="65" step="65" onchange="validateBaseLotInput()" onblur="validateBaseLotInput()">
-                                </div>
-                                <div class="kite-form-row">
-                                    <div class="row-text">
                                         <span class="row-label">Multiplier on Reversal</span>
                                         <span class="row-subtext">Scale contract size on consecutive reversals</span>
                                     </div>
@@ -24617,26 +24906,12 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                         <option value="4">4x</option>
                                     </select>
                                 </div>
-                                <div class="kite-form-row">
-                                    <div class="row-text">
-                                        <span class="row-label">Max Trades Per Day (Options)</span>
-                                        <span class="row-subtext">Daily maximum options trades allowed for this index</span>
-                                    </div>
-                                    <input type="number" id="opt-max-trades" class="kite-input" style="width:90px;" min="1" max="50" step="1" value="10">
-                                </div>
-                                <div class="kite-form-row">
-                                    <div class="row-text">
-                                        <span class="row-label">Limit Order Buffer (%)</span>
-                                        <span class="row-subtext">Aggressive buffer for instant market fills</span>
-                                    </div>
-                                    <input type="number" id="opt-limit-buffer" class="kite-input" style="width:90px;" min="0.5" max="20.0" step="0.5" value="5.0">
-                                </div>
                             </div>
 
                             <!-- Group 2: Strike & Expiry -->
                             <div class="kite-section-card">
                                 <div class="kite-section-title">
-                                    <span>Strike & Expiry Selection</span>
+                                    <span>SuperTrend Strike Selection</span>
                                     <button type="button" class="card-info-btn" onclick="openCardDoc('opt-strike-expiry')" title="Read documentation & examples">ℹ️ Info</button>
                                 </div>
                                 <div class="kite-form-row">
@@ -24645,23 +24920,6 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                         <span class="row-subtext">Optimal OTM option premium target</span>
                                     </div>
                                     <input type="number" id="opt-target-prem" class="kite-input" style="width:90px;" min="10" step="5">
-                                </div>
-                                <div class="kite-form-row">
-                                    <div class="row-text">
-                                        <span class="row-label">Expiry Type</span>
-                                        <span class="row-subtext">Monthly or Weekly options contract</span>
-                                    </div>
-                                    <select id="opt-expiry-type" class="kite-select" style="width:110px;">
-                                        <option value="MONTHLY">MONTHLY</option>
-                                        <option value="WEEKLY">WEEKLY</option>
-                                    </select>
-                                </div>
-                                <div class="kite-form-row">
-                                    <div class="row-text">
-                                        <span class="row-label">Rollover Window (Days)</span>
-                                        <span class="row-subtext">Days before expiry to switch next month</span>
-                                    </div>
-                                    <input type="number" id="opt-next-month-days" class="kite-input" style="width:90px;" min="1" max="15" step="1">
                                 </div>
                                 <div class="kite-form-row">
                                     <div class="row-text">
@@ -24759,37 +25017,95 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                 </div>
                             </div>
 
-                            <!-- Group 5: Timing & Cutoffs -->
+                            <!-- Group 5: SuperTrend Cutoff -->
                             <div class="kite-section-card" style="grid-column: 1 / -1;">
                                 <div class="kite-section-title">
-                                    <span>Timing & Cutoffs (HH:MM:SS)</span>
+                                    <span>SuperTrend Cutoff (HH:MM:SS)</span>
                                     <button type="button" class="card-info-btn" onclick="openCardDoc('opt-timing')" title="Read documentation & examples">ℹ️ Info</button>
                                 </div>
-                                <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:16px;">
-                                    <div class="kite-form-row" style="flex-direction:column; align-items:flex-start; gap:6px;">
-                                        <div class="row-text">
-                                            <span class="row-label">Last New Trade Time (IST)</span>
-                                            <span class="row-subtext">No new positions entered after this time</span>
-                                        </div>
-                                        <input type="text" id="opt-last-trade" class="kite-input" style="width:100%; font-family:monospace; font-weight:700; letter-spacing:0.05em;" placeholder="14:30:00" pattern="^([0-1]?[0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$">
+                                <div class="kite-form-row" style="flex-direction:column; align-items:flex-start; gap:6px; max-width:300px;">
+                                    <div class="row-text">
+                                        <span class="row-label">SuperTrend Cutoff Time (IST)</span>
+                                        <span class="row-subtext">Stop calculating indicator updates</span>
                                     </div>
-                                    <div class="kite-form-row" style="flex-direction:column; align-items:flex-start; gap:6px;">
-                                        <div class="row-text">
-                                            <span class="row-label">Auto Square-Off Time (IST)</span>
-                                            <span class="row-subtext">Market close hard exit for all positions</span>
-                                        </div>
-                                        <input type="text" id="opt-auto-square" class="kite-input" style="width:100%; font-family:monospace; font-weight:700; letter-spacing:0.05em;" placeholder="15:15:00" pattern="^([0-1]?[0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$">
-                                    </div>
-                                    <div class="kite-form-row" style="flex-direction:column; align-items:flex-start; gap:6px;">
-                                        <div class="row-text">
-                                            <span class="row-label">SuperTrend Cutoff Time (IST)</span>
-                                            <span class="row-subtext">Stop calculating indicator updates</span>
-                                        </div>
-                                        <input type="text" id="opt-st-cutoff" class="kite-input" style="width:100%; font-family:monospace; font-weight:700; letter-spacing:0.05em;" placeholder="15:15:00" pattern="^([0-1]?[0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$">
-                                    </div>
+                                    <input type="text" id="opt-st-cutoff" class="kite-input" style="width:100%; font-family:monospace; font-weight:700; letter-spacing:0.05em;" placeholder="15:15:00" pattern="^([0-1]?[0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$">
                                 </div>
                             </div>
                         </div>
+                        </div><!-- End #settings-opt-subpane-st -->
+
+                        <!-- OI Breakout (1m/3m) Sub-Pane -->
+                        <div id="settings-opt-subpane-oi" style="display:none;">
+                            <div class="kite-settings-grid">
+                                <div class="kite-section-card">
+                                    <div class="kite-section-title"><span>OI Breakout Mode &amp; Strike Selection</span></div>
+                                    <div class="kite-form-row">
+                                        <div class="row-text"><span class="row-label">Enable OI Breakout</span><span class="row-subtext">Activate 1m spot + 3m IndexOI evaluation</span></div>
+                                        <label class="kite-switch"><input type="checkbox" id="opt-oi-is-active"><span class="kite-slider"></span></label>
+                                    </div>
+                                    <div class="kite-form-row">
+                                        <div class="row-text"><span class="row-label">Live Broker Trading</span><span class="row-subtext">OFF = Paper Mode, ON = Live Zerodha Market</span></div>
+                                        <label class="kite-switch"><input type="checkbox" id="opt-oi-is-live"><span class="kite-slider"></span></label>
+                                    </div>
+                                    <div class="kite-form-row">
+                                        <div class="row-text"><span class="row-label">Strike Selection Mode</span><span class="row-subtext">ATM or 1-ITM Option Buying</span></div>
+                                        <select id="opt-oi-strike-mode" class="kite-select" style="width:110px;"><option value="1_ITM">1_ITM</option><option value="ATM">ATM</option></select>
+                                    </div>
+                                    <div class="kite-form-row">
+                                        <div class="row-text"><span class="row-label">0-DTE Expiry Rollover</span><span class="row-subtext">Roll to next expiry on expiry day</span></div>
+                                        <label class="kite-switch"><input type="checkbox" id="opt-oi-rollover-0dte"><span class="kite-slider"></span></label>
+                                    </div>
+                                </div>
+
+                                <div class="kite-section-card">
+                                    <div class="kite-section-title"><span>Risk, ±25-pt Spot SL &amp; Gann Trailing</span></div>
+                                    <div class="kite-form-row">
+                                        <div class="row-text"><span class="row-label">Initial Spot SL (± Points)</span><span class="row-subtext">Index points from entry spot</span></div>
+                                        <input type="number" id="opt-oi-spot-sl-pts" class="kite-input" style="width:90px;" min="5" step="5" value="25">
+                                    </div>
+                                    <div class="kite-form-row">
+                                        <div class="row-text"><span class="row-label">Gann Target Level</span><span class="row-subtext">Full exit level (0 = trail only)</span></div>
+                                        <input type="number" id="opt-oi-gann-target" class="kite-input" style="width:90px;" min="0" max="10" step="1" value="2">
+                                    </div>
+                                    <div class="kite-form-row">
+                                        <div class="row-text"><span class="row-label">Gann L1 Partial Book (%)</span><span class="row-subtext">Partial exit at Gann R1/S1</span></div>
+                                        <input type="number" id="opt-oi-gann-partial" class="kite-input" style="width:90px;" min="0" max="100" step="10" value="50">
+                                    </div>
+                                    <div class="kite-form-row">
+                                        <div class="row-text"><span class="row-label">Max Option SL Cap (%)</span><span class="row-subtext">Worst-case premium SL guard</span></div>
+                                        <input type="number" id="opt-oi-sl-pct" class="kite-input" style="width:90px;" min="5" max="80" step="1" value="30">
+                                    </div>
+                                    <div class="kite-form-row">
+                                        <div class="row-text"><span class="row-label">Time-Stop (Minutes)</span><span class="row-subtext">Exit flat trade before Gann L1</span></div>
+                                        <input type="number" id="opt-oi-time-stop" class="kite-input" style="width:90px;" min="0" max="120" step="5" value="30">
+                                    </div>
+                                    <div class="kite-form-row">
+                                        <div class="row-text"><span class="row-label">Re-entry Cooldown (Candles)</span><span class="row-subtext">1m candles to wait after exit</span></div>
+                                        <input type="number" id="opt-oi-cooldown" class="kite-input" style="width:90px;" min="0" max="60" step="1" value="5">
+                                    </div>
+                                </div>
+
+                                <div class="kite-section-card" style="grid-column: 1 / -1;">
+                                    <div class="kite-section-title"><span>OI Range, Filter &amp; Setup Parameters</span></div>
+                                    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap:10px;">
+                                        <div class="kite-form-row"><div class="row-text"><span class="row-label">OI Interval (Min)</span></div><input type="number" id="opt-oi-interval-min" class="kite-input" style="width:80px;" value="3"></div>
+                                        <div class="kite-form-row"><div class="row-text"><span class="row-label">Strike Step</span></div><input type="number" id="opt-oi-strike-step" class="kite-input" style="width:80px;" value="100"></div>
+                                        <div class="kite-form-row"><div class="row-text"><span class="row-label">Shift Buffer (Pts)</span></div><input type="number" id="opt-oi-shift-buffer" class="kite-input" style="width:80px;" value="30"></div>
+                                        <div class="kite-form-row"><div class="row-text"><span class="row-label">OI Threshold</span></div><input type="number" id="opt-oi-threshold" class="kite-input" style="width:110px;" step="100000" value="1500000"></div>
+                                        <div class="kite-form-row"><div class="row-text"><span class="row-label">OI Lookback Count</span></div><input type="number" id="opt-oi-lookback" class="kite-input" style="width:80px;" value="3"></div>
+                                        <div class="kite-form-row"><div class="row-text"><span class="row-label">OI Spike Bars</span></div><input type="number" id="opt-oi-spike-bars" class="kite-input" style="width:80px;" value="2"></div>
+                                        <div class="kite-form-row"><div class="row-text"><span class="row-label">PE Breakdown Min</span></div><input type="number" id="opt-oi-pe-min" class="kite-input" style="width:80px;" value="5"></div>
+                                        <div class="kite-form-row"><div class="row-text"><span class="row-label">Support Touch Buf</span></div><input type="number" id="opt-oi-cea-touch" class="kite-input" style="width:80px;" value="5"></div>
+                                        <div class="kite-form-row"><div class="row-text"><span class="row-label">Support Max Pullback</span></div><input type="number" id="opt-oi-cea-pullback" class="kite-input" style="width:80px;" value="50"></div>
+                                        <div class="kite-form-row"><div class="row-text"><span class="row-label">Support Min Candles</span></div><input type="number" id="opt-oi-cea-candles" class="kite-input" style="width:80px;" value="20"></div>
+                                        <div class="kite-form-row"><div class="row-text"><span class="row-label">Support Max Close+</span></div><input type="number" id="opt-oi-cea-close" class="kite-input" style="width:80px;" value="20"></div>
+                                        <div class="kite-form-row"><div class="row-text"><span class="row-label">Resist Max Breakout</span></div><input type="number" id="opt-oi-ceb-max" class="kite-input" style="width:80px;" value="30"></div>
+                                        <div class="kite-form-row"><div class="row-text"><span class="row-label">Resist Retest Window</span></div><input type="number" id="opt-oi-ceb-window" class="kite-input" style="width:80px;" value="5"></div>
+                                        <div class="kite-form-row"><div class="row-text"><span class="row-label">Resist Min Body %</span></div><input type="number" id="opt-oi-ceb-body" class="kite-input" style="width:80px;" step="0.05" value="0.60"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div><!-- End #settings-opt-subpane-oi -->
                     </div>
 
                     <!-- PANE 2: TRADING STRATEGIES -->
