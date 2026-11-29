@@ -7107,9 +7107,6 @@ body.light-theme .ioi-rev-time, html.light-theme .ioi-rev-time { background: #ff
                                                 <option value="5">5 min</option>
                                                 <option value="6">6 min</option>
                                             </select>
-                                            <label style="display:inline-flex; align-items:center; gap:4px; font-size:0.72rem; font-weight:700; color:var(--text-primary); cursor:pointer; background:var(--bg-surface); border:1px solid var(--border-color); padding:0.22rem 0.5rem; border-radius:4px;" title="Weight OI by |Delta| and recalculate all 3 tables">
-                                                <input type="checkbox" id="ioi-3s-delta" checked onchange="fetchIndexOIThreeStrike()"> Δ Weighted
-                                            </label>
                                         </div>
                                         <div style="display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;">
                                             <span style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700;">Replay:</span>
@@ -7137,7 +7134,6 @@ body.light-theme .ioi-rev-time, html.light-theme .ioi-rev-time { background: #ff
                                                     <thead>
                                                         <tr style="text-align: right;">
                                                             <th style="text-align: left;">Strike</th>
-                                                            <th>Δ (CE / PE)</th>
                                                             <th>Call OI chg</th>
                                                             <th>Put OI chg</th>
                                                             <th style="text-align: right;">Verdict</th>
@@ -7154,7 +7150,6 @@ body.light-theme .ioi-rev-time, html.light-theme .ioi-rev-time { background: #ff
                                                     <thead>
                                                         <tr style="text-align: right;">
                                                             <th style="text-align: left;">SP</th>
-                                                            <th>Δ (CE / PE)</th>
                                                             <th>Net OI change</th>
                                                             <th>Net OI</th>
                                                             <th>Call volume</th>
@@ -27104,10 +27099,9 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
         const sym = document.getElementById('ioi-3s-symbol').value;
         const base = document.getElementById('ioi-3s-base').value;
         const interval = document.getElementById('ioi-3s-interval').value;
-        const deltaChecked = document.getElementById('ioi-3s-delta') ? document.getElementById('ioi-3s-delta').checked : true;
         const date = document.getElementById('ioi-3s-date').value;
         const time = document.getElementById('ioi-3s-time').value;
-        const url = `/api/indexoi/three-strike?symbol=${encodeURIComponent(sym)}&base=${encodeURIComponent(base)}&interval=${interval}&delta=${deltaChecked}&date=${encodeURIComponent(date)}&time=${encodeURIComponent(time)}`;
+        const url = `/api/indexoi/three-strike?symbol=${encodeURIComponent(sym)}&base=${encodeURIComponent(base)}&interval=${interval}&date=${encodeURIComponent(date)}&time=${encodeURIComponent(time)}`;
         const d = await (await fetch(url)).json();
         document.getElementById('ioi-sync-badge').textContent = 'Sync: ' + (d.last_sync_ist || '--');
         if (d.date && !date) document.getElementById('ioi-3s-date').value = d.date;
@@ -27126,13 +27120,12 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
         rBody.innerHTML = (d.three_strike_rows || []).map(r => `
             <tr style="text-align:right;">
                 <td class="ioi-strike">${fmtIN(r.strike_price)}</td>
-                <td style="font-size:11px; opacity:.85;">${(r.call_delta || 0).toFixed(2)} / ${(r.put_delta || 0).toFixed(2)}</td>
                 <td class="ioi-call">${fmtIN(r.call_oi_chg)}</td>
                 <td class="ioi-put">${fmtIN(r.put_oi_chg)}</td>
                 <td class="${verdictClass(r.verdict)}" style="text-align:right;">${r.verdict}</td>
             </tr>`).join('') + `
             <tr style="font-weight:700; text-align:right;">
-                <td class="ioi-strike" colspan="2">Total / Diff (P−C)${d.delta_weighted ? ' [Δ]' : ''}</td>
+                <td class="ioi-strike">Total / Diff (P−C)</td>
                 <td class="ioi-z-tc">${fmtIN(d.total_call_chg)}</td>
                 <td class="ioi-z-tp">${fmtIN(d.total_put_chg)}</td>
                 <td class="ioi-z-diff ${d.total_diff_pc >= 0 ? 'ioi-diff-pos' : 'ioi-diff-neg'}" style="text-align:right;">${fmtIN(d.total_diff_pc)}</td>
@@ -27149,7 +27142,7 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
         for (const r of ladder) {
             if (!spotInserted && r.is_spot_above) {
                 spotInserted = true;
-                ladderHtml += `<tr class="ioi-spot-row"><td colspan="6"><div class="ioi-spot-line"></div><span class="ioi-spot-badge">SPOT ${fmtIN(d.spot_price)}</span></td></tr>`;
+                ladderHtml += `<tr class="ioi-spot-row"><td colspan="5"><div class="ioi-spot-line"></div><span class="ioi-spot-badge">SPOT ${fmtIN(d.spot_price)}</span></td></tr>`;
             }
             const spCls = r.is_highest_put ? 'ioi-rk-put-1' : (r.is_second_put ? 'ioi-rk-put-2' : (r.is_highest_call ? 'ioi-rk-call-1' : (r.is_second_call ? 'ioi-rk-call-2' : 'ioi-strike')));
             const nChgPct = Math.round(Math.abs(r.net_oi_change) / maxNetChg * 100);
@@ -27160,7 +27153,6 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
             const oiTint = r.net_oi >= 0 ? 'rgba(64,178,124,.20)' : 'rgba(214,102,82,.20)';
             ladderHtml += `<tr style="text-align:right;">
                 <td class="${spCls}" style="text-align:left;">${fmtIN(r.strike_price)}</td>
-                <td style="font-size:11px; opacity:.85;">${(r.call_delta || 0).toFixed(2)} / ${(r.put_delta || 0).toFixed(2)}</td>
                 <td class="ioi-bar ${r.net_oi_change >= 0 ? 'ioi-lad-pos' : 'ioi-lad-neg'}" style="--bar:${nChgPct}%; --bar-tint:${chgTint};"><span>${fmtIN(r.net_oi_change)}</span></td>
                 <td class="ioi-bar ${r.net_oi >= 0 ? 'ioi-lad-pos' : 'ioi-lad-neg'}" style="--bar:${nOIPct}%; --bar-tint:${oiTint};"><span>${fmtIN(r.net_oi)}</span></td>
                 <td class="ioi-bar ioi-call ioi-lad-vol" style="--bar:${cVPct}%; --bar-tint:rgba(214,102,82,.20);"><span>${fmtIN(r.call_volume)}</span></td>
@@ -27170,10 +27162,10 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
         document.getElementById('ioi-3s-ladder-tbody').innerHTML = ladderHtml;
 
         // 2-row Sticky Intraday Header & Bars
-        const sRow1 = (d.three_strike_rows || []).map(r => `<th colspan="2" class="ioi-grp-end" style="text-align:center;">${fmtIN(r.strike_price)} <span style="font-size:10px;opacity:.75;">(${(r.call_delta||0).toFixed(2)}/${(r.put_delta||0).toFixed(2)})</span></th>`).join('');
+        const sRow1 = (d.three_strike_rows || []).map(r => `<th colspan="2" class="ioi-grp-end" style="text-align:center;">${fmtIN(r.strike_price)}</th>`).join('');
         const sRow2 = (d.three_strike_rows || []).map(() => `<th>Call</th><th class="ioi-grp-end">Put</th>`).join('');
         document.getElementById('ioi-3s-intraday-thead').innerHTML = `
-            <tr style="text-align:right;"><th rowspan="2" style="text-align:left;">Time</th>${sRow1}<th rowspan="2" class="ioi-th-tc">Call OI chg</th><th rowspan="2" class="ioi-th-tp">Put OI chg</th><th rowspan="2" class="ioi-th-diff">Difference</th><th rowspan="2" class="ioi-th-cid">Change in diff</th><th rowspan="2">Net Δ</th><th rowspan="2" class="ioi-th-rev" style="text-align:center;">Rev. signal</th></tr>
+            <tr style="text-align:right;"><th rowspan="2" style="text-align:left;">Time</th>${sRow1}<th rowspan="2" class="ioi-th-tc">Call OI chg</th><th rowspan="2" class="ioi-th-tp">Put OI chg</th><th rowspan="2" class="ioi-th-diff">Difference</th><th rowspan="2" class="ioi-th-cid">Change in diff</th><th rowspan="2" class="ioi-th-rev" style="text-align:center;">Rev. signal</th></tr>
             <tr style="text-align:right;">${sRow2}</tr>`;
 
         const iRows = d.intraday_rows || [];
@@ -27188,12 +27180,11 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
             const sigBadge = r.rev_signal === 'BULLISH' ? '<span class="ioi-rk-put-1" style="padding:2px 6px;border-radius:4px;">BULLISH</span>' : (r.rev_signal === 'BEARISH' ? '<span class="ioi-rk-call-1" style="padding:2px 6px;border-radius:4px;">BEARISH</span>' : '—');
             return `<tr style="text-align:right;">
                 <td class="ioi-time">${r.time}</td>
-                ${(r.strikes || []).map(s => `<td class="ioi-call" title="Δ ${s.call_delta}">${fmtIN(s.call_oi_chg)}</td><td class="ioi-put ioi-grp-end" title="Δ ${s.put_delta}">${fmtIN(s.put_oi_chg)}</td>`).join('')}
+                ${(r.strikes || []).map(s => `<td class="ioi-call">${fmtIN(s.call_oi_chg)}</td><td class="ioi-put ioi-grp-end">${fmtIN(s.put_oi_chg)}</td>`).join('')}
                 <td class="ioi-bar ioi-z-tc" style="--bar:${tcPct}%; --bar-tint:rgba(255,120,96,.30);"><span>${fmtIN(r.call_oi_change)}</span></td>
                 <td class="ioi-bar ioi-z-tp" style="--bar:${tpPct}%; --bar-tint:rgba(80,220,150,.28);"><span>${fmtIN(r.put_oi_change)}</span></td>
                 <td class="ioi-z-diff ${r.difference >= 0 ? 'ioi-diff-pos' : 'ioi-diff-neg'}">${fmtIN(r.difference)}</td>
                 <td class="ioi-bar ioi-z-cid ${r.change_in_difference >= 0 ? 'ioi-cid-pos' : 'ioi-cid-neg'}" style="--bar:${cidPct}%; --bar-tint:${cidTint};"><span>${r.change_in_difference >= 0 ? '+' : ''}${fmtIN(r.change_in_difference)}</span></td>
-                <td style="font-size:11px; font-weight:700;">${(r.net_delta || 0).toFixed(2)}</td>
                 <td class="ioi-z-rev">${sigBadge}</td>
             </tr>`;
         }).join('');
