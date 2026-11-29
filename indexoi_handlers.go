@@ -66,12 +66,13 @@ func (tb *TradingBot) handleIndexOIThreeStrike(w http.ResponseWriter, r *http.Re
 	if intervalMins < 1 || intervalMins > 6 {
 		intervalMins = 3
 	}
+	deltaWeighted := q.Get("delta") != "false"
 
 	hist, availDates := tb.loadIndexOIHistory(r.Context(), sym, dateStr)
 	if dateStr == "" && len(availDates) > 0 {
 		dateStr = availDates[0]
 	}
-	view := scanner.BuildThreeStrikeView(sym, dateStr, replayTime, baseStrike, intervalMins, hist, availDates)
+	view := scanner.BuildThreeStrikeView(sym, dateStr, replayTime, baseStrike, intervalMins, hist, availDates, deltaWeighted)
 	writeIndexOIJSON(w, view)
 }
 

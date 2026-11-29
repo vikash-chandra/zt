@@ -33,6 +33,8 @@ var BankNiftyConstituents = []string{
 // ThreeStrikeRow represents one strike inside the 3-Strike Range card.
 type ThreeStrikeRow struct {
 	StrikePrice float64 `json:"strike_price"`
+	CallDelta   float64 `json:"call_delta"`
+	PutDelta    float64 `json:"put_delta"`
 	CallOIChg   int64   `json:"call_oi_chg"`
 	PutOIChg    int64   `json:"put_oi_chg"`
 	DiffPC      int64   `json:"diff_pc"`
@@ -42,8 +44,10 @@ type ThreeStrikeRow struct {
 // StrikeLadderRow represents one row in the +-6 Strike Ladder table.
 type StrikeLadderRow struct {
 	StrikePrice   float64 `json:"strike_price"`
-	NetOIChange   int64   `json:"net_oi_change"` // PutOIChg - CallOIChg
-	NetOI         int64   `json:"net_oi"`        // PutOI - CallOI
+	CallDelta     float64 `json:"call_delta"`
+	PutDelta      float64 `json:"put_delta"`
+	NetOIChange   int64   `json:"net_oi_change"` // PutOIChg - CallOIChg (or Delta-weighted)
+	NetOI         int64   `json:"net_oi"`        // PutOI - CallOI (or Delta-weighted)
 	CallVolume    int64   `json:"call_volume"`
 	PutVolume     int64   `json:"put_volume"`
 	IsSpotAbove   bool    `json:"is_spot_above"`
@@ -56,6 +60,8 @@ type StrikeLadderRow struct {
 // IntradayStrikeSlice holds Call/Put OI change for one of the 3 strikes at a timestamp.
 type IntradayStrikeSlice struct {
 	StrikePrice float64 `json:"strike_price"`
+	CallDelta   float64 `json:"call_delta"`
+	PutDelta    float64 `json:"put_delta"`
 	CallOIChg   int64   `json:"call_oi_chg"`
 	PutOIChg    int64   `json:"put_oi_chg"`
 }
@@ -69,6 +75,7 @@ type IntradayOIChangeRow struct {
 	PutOIChange        int64                 `json:"put_oi_change"`
 	Difference         int64                 `json:"difference"`           // PutOIChange - CallOIChange
 	ChangeInDifference int64                 `json:"change_in_difference"` // diff[t] - diff[t-1]
+	NetDelta           float64               `json:"net_delta"`
 	RevSignal          string                `json:"rev_signal"`           // BULLISH, BEARISH, or ""
 }
 
@@ -89,6 +96,7 @@ type ThreeStrikeViewResponse struct {
 	StrikeStep       float64               `json:"strike_step"`
 	BaseOptions      []float64             `json:"base_options"`
 	IntervalMins     int                   `json:"interval_mins"`
+	DeltaWeighted    bool                  `json:"delta_weighted"`
 	ThreeStrikeRows  []ThreeStrikeRow      `json:"three_strike_rows"`
 	TotalCallChg     int64                 `json:"total_call_chg"`
 	TotalPutChg      int64                 `json:"total_put_chg"`
@@ -467,13 +475,51 @@ func buildOneMinuteReplayTimes(times []time.Time, replayTime string) ([]string, 
 }
 
 // BuildThreeStrikeView computes IndexOI's /nifty & /banknifty Three-Strike OI, Ladder, and Intraday Diff table.
+// computeStrikeDelta computes Black-Scholes Call & Put Delta for a strike snapshot.
+func computeStrikeDelta(r data.FOStrikeOISnapshot, spot float64, tYears float64) (cDelta, pDelta float64) {
+	if spot <= 0 || r.StrikePrice <= 0 {
+		return 0.50, -0.50
+	}
+	if tYears <= 0 {
+		tYears = 1.0 / 365.0
+	}
+	const rRate = 0.065
+	cIV := ImpliedVolatilityBisect(true, spot, r.StrikePrice, tYears, rRate, r.CallLTP)
+	pIV := ImpliedVolatilityBisect(false, spot, r.StrikePrice, tYears, rRate, r.PutLTP)
+	sigmaC := math.Max(cIV/100.0, 0.12)
+	sigmaP := math.Max(pIV/100.0, 0.12)
+	sqrtT := math.Sqrt(tYears)
+	d1C := (math.Log(spot/r.StrikePrice) + (rRate+0.5*sigmaC*sigmaC)*tYears) / (sigmaC * sqrtT)
+	d1P := (math.Log(spot/r.StrikePrice) + (rRate+0.5*sigmaP*sigmaP)*tYears) / (sigmaP * sqrtT)
+	cDelta = math.Round(normCDF(d1C)*100) / 100
+	pDelta = math.Round((normCDF(d1P)-1.0)*100) / 100
+	return cDelta, pDelta
+}
+
+func timeToExpiryYears(snapTime, expiry time.Time) float64 {
+	if expiry.IsZero() {
+		return 4.0 / 365.0
+	}
+	expClose := time.Date(expiry.Year(), expiry.Month(), expiry.Day(), 15, 30, 0, 0, data.ISTLocation)
+	remHours := expClose.Sub(snapTime).Hours()
+	if remHours < 1.0 {
+		remHours = 1.0
+	}
+	return remHours / (365.0 * 24.0)
+}
+
 func BuildThreeStrikeView(
 	symbol, dateStr, replayTime string,
 	baseStrike float64,
 	intervalMins int,
 	history []data.FOStrikeOISnapshot,
 	availableDates []string,
+	deltaWeightedOpt ...bool,
 ) ThreeStrikeViewResponse {
+	deltaWeighted := false
+	if len(deltaWeightedOpt) > 0 {
+		deltaWeighted = deltaWeightedOpt[0]
+	}
 	if intervalMins < 1 || intervalMins > 6 {
 		intervalMins = 3
 	}
@@ -484,6 +530,7 @@ func BuildThreeStrikeView(
 		ReplayTime:     replayTime,
 		AvailableDates: availableDates,
 		IntervalMins:   intervalMins,
+		DeltaWeighted:  deltaWeighted,
 	}
 	if len(history) == 0 {
 		return resp
@@ -582,19 +629,29 @@ func BuildThreeStrikeView(
 	}
 	resp.BaseStrike = baseStrike
 
+	tYearsCur := timeToExpiryYears(selectedTS, curRows[0].ExpiryDate)
 	threeStrikes := []float64{baseStrike, baseStrike + step, baseStrike + 2*step}
 	for _, st := range threeStrikes {
 		r := byStrike[st]
-		diff := r.PutOIChange - r.CallOIChange
+		cDelta, pDelta := computeStrikeDelta(r, spot, tYearsCur)
+		cChg := r.CallOIChange
+		pChg := r.PutOIChange
+		if deltaWeighted {
+			cChg = int64(math.Round(float64(cChg) * math.Abs(cDelta)))
+			pChg = int64(math.Round(float64(pChg) * math.Abs(pDelta)))
+		}
+		diff := pChg - cChg
 		resp.ThreeStrikeRows = append(resp.ThreeStrikeRows, ThreeStrikeRow{
 			StrikePrice: st,
-			CallOIChg:   r.CallOIChange,
-			PutOIChg:    r.PutOIChange,
+			CallDelta:   cDelta,
+			PutDelta:    pDelta,
+			CallOIChg:   cChg,
+			PutOIChg:    pChg,
 			DiffPC:      diff,
 			Verdict:     ClassifyThreeStrikeVerdict(diff),
 		})
-		resp.TotalCallChg += r.CallOIChange
-		resp.TotalPutChg += r.PutOIChange
+		resp.TotalCallChg += cChg
+		resp.TotalPutChg += pChg
 	}
 	resp.TotalDiffPC = resp.TotalPutChg - resp.TotalCallChg
 
@@ -620,12 +677,21 @@ func BuildThreeStrikeView(
 	var putOIs, callOIs []int64
 	for i := lStart; i <= lEnd; i++ {
 		r := curRows[i]
+		cDelta, pDelta := computeStrikeDelta(r, spot, tYearsCur)
+		netOIChg := r.PutOIChange - r.CallOIChange
+		netOI := r.PutOI - r.CallOI
+		if deltaWeighted {
+			netOIChg = int64(math.Round(float64(r.PutOIChange)*math.Abs(pDelta) - float64(r.CallOIChange)*math.Abs(cDelta)))
+			netOI = int64(math.Round(float64(r.PutOI)*math.Abs(pDelta) - float64(r.CallOI)*math.Abs(cDelta)))
+		}
 		putOIs = append(putOIs, r.PutOI)
 		callOIs = append(callOIs, r.CallOI)
 		ladder = append(ladder, StrikeLadderRow{
 			StrikePrice: r.StrikePrice,
-			NetOIChange: r.PutOIChange - r.CallOIChange,
-			NetOI:       r.PutOI - r.CallOI,
+			CallDelta:   cDelta,
+			PutDelta:    pDelta,
+			NetOIChange: netOIChg,
+			NetOI:       netOI,
 			CallVolume:  r.CallVolume,
 			PutVolume:   r.PutVolume,
 			IsSpotAbove: r.StrikePrice > spot,
@@ -665,17 +731,35 @@ func BuildThreeStrikeView(
 		for _, r := range rowsAtT {
 			mAtT[r.StrikePrice] = r
 		}
+		spotT := 0.0
+		var expT time.Time
+		if len(rowsAtT) > 0 {
+			spotT = math.Round(rowsAtT[0].SpotPrice*100) / 100
+			expT = rowsAtT[0].ExpiryDate
+		}
+		tYearsT := timeToExpiryYears(t, expT)
 		slices := make([]IntradayStrikeSlice, 0, 3)
 		var sumCall, sumPut int64
+		var netDeltaSum float64
 		for _, st := range threeStrikes {
 			r := mAtT[st]
+			cDelta, pDelta := computeStrikeDelta(r, spotT, tYearsT)
+			cChg := r.CallOIChange
+			pChg := r.PutOIChange
+			if deltaWeighted {
+				cChg = int64(math.Round(float64(cChg) * math.Abs(cDelta)))
+				pChg = int64(math.Round(float64(pChg) * math.Abs(pDelta)))
+			}
+			netDeltaSum += (cDelta + pDelta)
 			slices = append(slices, IntradayStrikeSlice{
 				StrikePrice: st,
-				CallOIChg:   r.CallOIChange,
-				PutOIChg:    r.PutOIChange,
+				CallDelta:   cDelta,
+				PutDelta:    pDelta,
+				CallOIChg:   cChg,
+				PutOIChg:    pChg,
 			})
-			sumCall += r.CallOIChange
-			sumPut += r.PutOIChange
+			sumCall += cChg
+			sumPut += pChg
 		}
 		diff := sumPut - sumCall
 		var diffChg int64
@@ -695,10 +779,6 @@ func BuildThreeStrikeView(
 		prevDiff = diff
 		hasPrev = true
 
-		spotT := 0.0
-		if len(rowsAtT) > 0 {
-			spotT = math.Round(rowsAtT[0].SpotPrice*100) / 100
-		}
 		resp.IntradayRows = append(resp.IntradayRows, IntradayOIChangeRow{
 			Time:               t.Format("15:04"),
 			SpotPrice:          spotT,
@@ -707,6 +787,7 @@ func BuildThreeStrikeView(
 			PutOIChange:        sumPut,
 			Difference:         diff,
 			ChangeInDifference: diffChg,
+			NetDelta:           math.Round(netDeltaSum*100) / 100,
 			RevSignal:          revSig,
 		})
 	}
