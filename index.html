@@ -10287,7 +10287,10 @@ body.light-theme .ioi-rev-time, html.light-theme .ioi-rev-time { background: #ff
             }
         }
 
-        function showNotification(message, isError = false) {
+        function showNotification(message, isError = false, force = false) {
+            if (!force && !isError && typeof isNotificationsEnabled === 'function' && !isNotificationsEnabled()) {
+                return;
+            }
             let container = document.getElementById('toast-container');
             if (!container) {
                 container = document.createElement('div');
@@ -18648,8 +18651,17 @@ body.light-theme .ioi-rev-time, html.light-theme .ioi-rev-time { background: #ff
             if (next && 'Notification' in window && Notification.permission === 'default') {
                 Notification.requestPermission().catch(() => {});
             }
-            if (typeof showToast === 'function') {
-                showToast(next ? 'Notifications enabled' : 'Notifications disabled', next ? 'success' : 'info');
+            if (typeof ScannerNotificationState !== 'undefined') {
+                if (!next) {
+                    if (typeof renderScannerAlertStack === 'function') renderScannerAlertStack();
+                } else {
+                    ScannerNotificationState.dangerClosed = false;
+                    ScannerNotificationState.warningClosed = false;
+                    if (typeof fetchScannerNotificationAlerts === 'function') fetchScannerNotificationAlerts();
+                }
+            }
+            if (typeof showNotification === 'function') {
+                showNotification(next ? '🔔 Notifications enabled' : '🔕 Notifications disabled', false, true);
             }
         }
 
@@ -24407,6 +24419,11 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
         function renderScannerAlertStack() {
             const container = document.getElementById('scanner-alert-stack');
             if (!container) return;
+            if (typeof isNotificationsEnabled === 'function' && !isNotificationsEnabled()) {
+                container.style.display = 'none';
+                container.innerHTML = '';
+                return;
+            }
 
             const visibleDanger = (!ScannerNotificationState.dangerClosed && ScannerNotificationState.dangerAlerts.length > 0)
                 ? ScannerNotificationState.dangerAlerts[ScannerNotificationState.dangerIndex % ScannerNotificationState.dangerAlerts.length]
@@ -24498,6 +24515,10 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
         }
 
         async function fetchScannerNotificationAlerts() {
+            if (typeof isNotificationsEnabled === 'function' && !isNotificationsEnabled()) {
+                renderScannerAlertStack();
+                return;
+            }
             // If both closed by the user during this session, do not fetch or re-open until reload!
             if (ScannerNotificationState.dangerClosed && ScannerNotificationState.warningClosed) {
                 return;
