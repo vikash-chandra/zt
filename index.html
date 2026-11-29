@@ -6570,6 +6570,13 @@ body.light-theme .ioi-rev-time, html.light-theme .ioi-rev-time { background: #ff
                                         <span class="item-title" id="menu-theme-title">Switch Theme</span>
                                     </div>
                                 </button>
+                                <button class="dropdown-item-btn" onclick="toggleNotifications(event)">
+                                    <span class="item-icon" id="menu-notif-icon">🔔</span>
+                                    <div class="item-text" style="display:flex; align-items:center; justify-content:space-between; width:100%;">
+                                        <span class="item-title" id="menu-notif-title">Notifications</span>
+                                        <span id="menu-notif-badge" style="font-size:0.65rem; font-weight:800; padding:2px 6px; border-radius:4px; background:rgba(8,153,129,0.2); color:#089981;">ON</span>
+                                    </div>
+                                </button>
                                 <div class="dropdown-divider-line" style="margin:4px 0;"></div>
                                 <button class="dropdown-item-btn" onclick="logoutUser();">
                                     <span class="item-icon">🚪</span>
@@ -18616,6 +18623,46 @@ body.light-theme .ioi-rev-time, html.light-theme .ioi-rev-time { background: #ff
             const menuThemeTitle = document.getElementById('menu-theme-title');
             if (menuThemeTitle) menuThemeTitle.innerText = isLight ? 'Dark Theme' : 'Light Theme';
         }
+
+        function isNotificationsEnabled() {
+            return localStorage.getItem('zt_notifications_enabled') !== 'false';
+        }
+
+        function updateNotificationMenuUI() {
+            const enabled = isNotificationsEnabled();
+            const iconEl = document.getElementById('menu-notif-icon');
+            const badgeEl = document.getElementById('menu-notif-badge');
+            if (iconEl) iconEl.textContent = enabled ? '🔔' : '🔕';
+            if (badgeEl) {
+                badgeEl.textContent = enabled ? 'ON' : 'OFF';
+                badgeEl.style.background = enabled ? 'rgba(8,153,129,0.2)' : 'rgba(242,54,69,0.18)';
+                badgeEl.style.color = enabled ? '#089981' : '#f23645';
+            }
+        }
+
+        function toggleNotifications(e) {
+            if (e) e.stopPropagation();
+            const next = !isNotificationsEnabled();
+            localStorage.setItem('zt_notifications_enabled', next ? 'true' : 'false');
+            updateNotificationMenuUI();
+            if (next && 'Notification' in window && Notification.permission === 'default') {
+                Notification.requestPermission().catch(() => {});
+            }
+            if (typeof showToast === 'function') {
+                showToast(next ? 'Notifications enabled' : 'Notifications disabled', next ? 'success' : 'info');
+            }
+        }
+
+        window.sendTradeNotification = function(title, body) {
+            if (!isNotificationsEnabled()) return;
+            try {
+                if ('Notification' in window && Notification.permission === 'granted') {
+                    new Notification(title, { body: body });
+                }
+            } catch (_) {}
+        };
+
+        document.addEventListener('DOMContentLoaded', updateNotificationMenuUI);
 
         function toggleTheme() {
             const isLight = document.body.classList.toggle('light-theme');
