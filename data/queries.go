@@ -1466,6 +1466,12 @@ func (d *Database) CloseLiveTrade(ctx context.Context, tradeID int64, exitPrice 
 	return err
 }
 
+// UpdateTradeQuantity updates the quantity of an open trade row (e.g., after a partial Gann exit).
+func (d *Database) UpdateTradeQuantity(ctx context.Context, tradeID int64, newQty int) error {
+	_, err := d.conn.ExecContext(ctx, "UPDATE trades SET quantity = $1, updated_at = NOW() WHERE id = $2", newQty, tradeID)
+	return err
+}
+
 // CloseLiveTradeWithCharges updates the trade row with exit details and exact calculated Zerodha charges & net P&L
 func (d *Database) CloseLiveTradeWithCharges(ctx context.Context, tradeID int64, exitPrice float64, exitTime time.Time, grossPnL, charges, netPnL float64, statusText string) error {
 	query := `

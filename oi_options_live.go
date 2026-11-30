@@ -403,6 +403,11 @@ func (tb *TradingBot) runOIOptionsBotLoop(loc *time.Location) {
 					if exitQty > 0 {
 						_, fillPx, err := optionsExec.ExecuteOptionOrder(pos.OptionSymbol, "SELL", exitQty, optLTP, pos.Exchange, idxCfg.OIIsLive)
 						if err == nil && tb.db != nil {
+							if pos.TradeID > 0 {
+								if updated := mgr.GetActivePosition(); updated != nil {
+									_ = tb.db.UpdateTradeQuantity(tb.ctx, pos.TradeID, updated.RemainingQty)
+								}
+							}
 							pnl := (fillPx - pos.EntryPremium) * float64(exitQty)
 							if tid, err := tb.db.CreateLiveTrade(tb.ctx, pos.OptionSymbol, "BUY", exitQty, pos.EntryPremium, pos.CreatedAt, pos.ExpiryDate, "OPTIONS_OI_BREAKOUT"); err == nil {
 								if cErr := tb.db.CloseLiveTrade(tb.ctx, tid, fillPx, nowIST, pnl, "PARTIAL_GANN"); cErr != nil {
