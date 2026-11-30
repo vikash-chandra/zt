@@ -666,6 +666,7 @@ func (d *Database) InitSchema() error {
 	_, _ = d.conn.Exec("ALTER TABLE orders ALTER COLUMN symbol TYPE VARCHAR(64)")
 	_, _ = d.conn.Exec("ALTER TABLE positions ALTER COLUMN symbol TYPE VARCHAR(64)")
 	_, _ = d.conn.Exec("ALTER TABLE trades ALTER COLUMN symbol TYPE VARCHAR(64)")
+	_, _ = d.conn.Exec("ALTER TABLE trades ALTER COLUMN status TYPE VARCHAR(128)")
 	_, _ = d.conn.Exec("ALTER TABLE daily_watchlists ALTER COLUMN selectors TYPE TEXT")
 	_, _ = d.conn.Exec(`
 		CREATE TABLE IF NOT EXISTS footprints (

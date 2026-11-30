@@ -405,7 +405,9 @@ func (tb *TradingBot) runOIOptionsBotLoop(loc *time.Location) {
 						if err == nil && tb.db != nil {
 							pnl := (fillPx - pos.EntryPremium) * float64(exitQty)
 							if tid, err := tb.db.CreateLiveTrade(tb.ctx, pos.OptionSymbol, "BUY", exitQty, pos.EntryPremium, pos.CreatedAt, pos.ExpiryDate, "OPTIONS_OI_BREAKOUT"); err == nil {
-								_ = tb.db.CloseLiveTrade(tb.ctx, tid, fillPx, nowIST, pnl, "PARTIAL_GANN: "+reason)
+								if cErr := tb.db.CloseLiveTrade(tb.ctx, tid, fillPx, nowIST, pnl, "PARTIAL_GANN"); cErr != nil {
+									tb.logger.Error("[OI_BREAKOUT] Failed to close partial trade in DB", map[string]interface{}{"error": cErr.Error()})
+								}
 							}
 						}
 					}
@@ -416,7 +418,9 @@ func (tb *TradingBot) runOIOptionsBotLoop(loc *time.Location) {
 							pnl := mgr.ClosePosition(fillPx)
 							eng.SetInPosition(false)
 							if tb.db != nil && pos.TradeID > 0 {
-								_ = tb.db.CloseLiveTrade(tb.ctx, pos.TradeID, fillPx, nowIST, pnl, act+": "+reason)
+								if cErr := tb.db.CloseLiveTrade(tb.ctx, pos.TradeID, fillPx, nowIST, pnl, act); cErr != nil {
+									tb.logger.Error("[OI_BREAKOUT] Failed to close trade in DB", map[string]interface{}{"error": cErr.Error()})
+								}
 							}
 							tb.logger.Info("[OI_BREAKOUT] Exited Option Position", map[string]interface{}{
 								"index":  spec.Name,
@@ -513,7 +517,7 @@ func (tb *TradingBot) handleOIOptionsState(w http.ResponseWriter, r *http.Reques
 					PnL:             tr.PnL,
 					Reason:          tr.Status,
 					TimeHeldMinutes: tr.TimeHeldMinutes,
-					CreatedAt:       data.NormalizeToIST(tr.CreatedAt).Format("15:04:05"),
+					CreatedAt:       func() string { if tr.Status == "LIVE" { return "LIVE" }; return data.NormalizeToIST(tr.ExitTime).Format("15:04:05") }(),
 				})
 			}
 		}

@@ -389,6 +389,7 @@ func (s *OptionStrikeSelector) SelectATMOrITMStrike(
 			if !chosenExp.IsZero() {
 				expiryDate = chosenExp
 				bestDiff := 1e9
+				chosenStrike := targetStrike
 				for _, inst := range chain {
 					expIST := data.NormalizeToIST(inst.Expiry)
 					if expIST.Format("2006-01-02") != chosenExp.Format("2006-01-02") {
@@ -398,9 +399,10 @@ func (s *OptionStrikeSelector) SelectATMOrITMStrike(
 					if d < bestDiff {
 						bestDiff = d
 						optionSymbol = inst.TradingSymbol
-						targetStrike = inst.Strike
+						chosenStrike = inst.Strike
 					}
 				}
+				targetStrike = chosenStrike
 			}
 		}
 	}
