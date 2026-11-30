@@ -544,3 +544,15 @@ Whenever any configuration parameter, setting, or rule variable is added, modifi
 
 
 
+
+
+### 63. OI Breakout Options Buying Strategy (1m Spot + 3m IndexOI + Gann Square-of-9)
+- **Architecture & Modules**:
+  - **3m IndexOI Delta Buffer (`data/oi_delta_buffer.go`)**: Computes interval-aligned (`minute % 3 == 0`) `Difference = PutOIChange - CallOIChange` and `ChangeInDifference = diff[t] - diff[t-1]`, fed from `RefreshFOSnapshotForSymbol` in `ifp_live.go`. Enforces zero lookahead (`BarTime <= candleCloseTime`).
+  - **State Machine (`strategy/oi_breakout_engine.go`)**: Multi-index 100-pt box (`LOWER_STRIKE` / `UPPER_STRIKE`), `±SHIFT_BUFFER` range shifting (resets pending setups), `PE_BREAKDOWN` (`Close <= LOWER - 5` + Bearish OI), `SUPPORT_TRADE` (touch `UPPER ±5`, pullback `<= 50` for `>= 20` 1m candles, reclaim `<= +20` + Bullish OI), `RESISTANCE_TRADE` (cross `UPPER <= +30`, retest within `5` candles, green candle `>= 60%` body + Bullish OI), next-1m-candle-open execution (`ConsumePendingSignal`), and re-entry cooldown.
+  - **Risk & Gann Trailing (`risk/options_buying_manager.go`)**: Initial `±25`-pt index spot SL from `EntrySpot`, max option SL % safety cap, and Gann Square-of-9 level trailing/partial profit booking via `scanner.CalculateGannLevelsWithCount`.
+  - **Runtime & UI (`oi_options_live.go`, `index.html`)**: Console tab renamed to `⚡ Options Trade` with `SuperTrend (5m)` and `OI Breakout (1m/3m)` sub-tabs; Settings → Option Indices split into common timing/sizing/expiry controls + strategy sub-tabs; `/api/options/oi/state` serves live state & trade log; `scripts/backtest_oi_options/main.go` provides historical 1m/3m backtesting.
+- **Operational & Bug-Prevention Guards**:
+  - **Strike Selection (`selection/option_strike_selector.go`)**: Never mutate `targetStrike` inside the option-chain matching loop; track `chosenStrike` separately.
+  - **DB Trade Lifecycle (`data/queries.go`, `oi_options_live.go`)**: `trades.status` is `VARCHAR(128)`; pass concise status codes (`act` / `PARTIAL_GANN`) to `CloseLiveTrade` and log DB errors. On `PARTIAL_BOOK_GANN`, call `UpdateTradeQuantity(ctx, pos.TradeID, remainingQty)` so partial + final quantities match entry quantity.
+  - **UI Notification Toggle (`index.html`)**: `#user-dropdown-menu` stores `zt_notifications_enabled` in `localStorage` and gates `fetchScannerNotificationAlerts()`, `renderScannerAlertStack()`, non-error `showNotification()` toasts, and `window.sendTradeNotification()`.
