@@ -37,6 +37,7 @@ func (tb *TradingBot) runDailyStrategyScheduler(loc *time.Location) {
 	lastIndexOIMinute := -1
 	fiiDIISyncedToday := false
 	preMarketSeederDone := false
+	preMarketOIBaselineDone := false
 	postMarketSeederDone := false
 	marketOpenWarmUpDone := false
 	lastManualSync := time.Time{}
@@ -110,6 +111,14 @@ func (tb *TradingBot) runDailyStrategyScheduler(loc *time.Location) {
 			if isTradingDay && !morningScannerDone && !now.Before(morningScanBoundary) && now.Hour() < 15 {
 				tb.triggerScheduledQuantScan("MORNING")
 				morningScannerDone = true
+			}
+
+			// 2b-oi. Pre-Market Settled OI Baseline Sync (09:10:00..09:14:55 IST) for exact real-time IndexOI match
+			preMarketOIBoundary := time.Date(now.Year(), now.Month(), now.Day(), 9, 10, 0, 0, loc)
+			preMarketOIEnd := time.Date(now.Year(), now.Month(), now.Day(), 9, 15, 0, 0, loc)
+			if isTradingDay && !preMarketOIBaselineDone && !now.Before(preMarketOIBoundary) && now.Before(preMarketOIEnd) {
+				preMarketOIBaselineDone = true
+				go tb.CollectIndexOIMinuteSnapshot(tb.ctx)
 			}
 
 			// 2c. Market Open Indicator Buffer Warm-Up Verification (09:15:00 IST)
@@ -207,8 +216,8 @@ func (tb *TradingBot) runDailyStrategyScheduler(loc *time.Location) {
 				}()
 			}
 
-			// 5d. IndexOI 1-Minute Snapshot Collector (09:16..15:30 IST after market open)
-			if isTradingDay && data.IsMarketOpen(now) && (now.Hour() > 9 || (now.Hour() == 9 && now.Minute() >= 16)) && now.Minute() != lastIndexOIMinute {
+			// 5d. IndexOI 1-Minute Snapshot Collector (09:16..15:30 IST)
+			if isTradingDay && (data.IsMarketOpen(now) || (now.Hour() == 15 && now.Minute() == 30 && now.Second() <= 10)) && (now.Hour() > 9 || (now.Hour() == 9 && now.Minute() >= 16)) && now.Minute() != lastIndexOIMinute {
 				lastIndexOIMinute = now.Minute()
 				go tb.CollectIndexOIMinuteSnapshot(tb.ctx)
 			}
@@ -236,6 +245,7 @@ func (tb *TradingBot) runDailyStrategyScheduler(loc *time.Location) {
 				eodScannerDone = false
 				intradayScanSlotsDone = map[int]bool{}
 				preMarketSeederDone = false
+				preMarketOIBaselineDone = false
 				postMarketSeederDone = false
 				marketOpenWarmUpDone = false
 				fiiDIISyncedToday = false

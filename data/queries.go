@@ -4637,7 +4637,30 @@ func (d *Database) GetPreviousDayClosingStrikeOI(ctx context.Context, symbol, ex
 		return out, nil
 	}
 
+	// Prefer today's pre-market settled OI baseline (09:00..09:14:59 IST) so real-time OI change matches NSE/IndexOI exactly.
+	preStart := dayLoc.Add(9 * time.Hour)
+	preEnd := dayLoc.Add(9*time.Hour + 15*time.Minute)
 	rows, err := d.conn.QueryContext(ctx, `
+		SELECT DISTINCT ON (strike_price) strike_price, call_oi, put_oi
+		FROM fo_strike_oi_snapshots
+		WHERE symbol = $1 AND expiry_date = $2::date AND snapshot_time >= $3 AND snapshot_time < $4
+		ORDER BY strike_price, snapshot_time DESC
+	`, symbol, expiryDate, preStart, preEnd)
+	if err == nil {
+		for rows.Next() {
+			var st float64
+			var cOI, pOI int64
+			if scanErr := rows.Scan(&st, &cOI, &pOI); scanErr == nil {
+				out[st] = [2]int64{cOI, pOI}
+			}
+		}
+		rows.Close()
+	}
+	if len(out) > 0 {
+		return out, nil
+	}
+
+	rows, err = d.conn.QueryContext(ctx, `
 		SELECT DISTINCT ON (strike_price) strike_price, call_oi, put_oi
 		FROM fo_strike_oi_snapshots
 		WHERE symbol = $1 AND expiry_date = $2::date AND snapshot_time < $3

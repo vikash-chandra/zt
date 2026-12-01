@@ -305,7 +305,7 @@ func (tb *TradingBot) RefreshFOSnapshotForSymbol(ctx context.Context, symbol str
 	summary.LastZerodhaSync = nowIST.Format("2006-01-02 15:04:05 IST")
 
 	hhmmSnap := snapTime.Format("15:04")
-	if tb.db != nil && len(dbSnapshots) > 0 && hhmmSnap >= "09:16" && hhmmSnap <= "15:45" {
+	if tb.db != nil && len(dbSnapshots) > 0 && ((hhmmSnap >= "09:05" && hhmmSnap <= "09:14") || (hhmmSnap >= "09:16" && hhmmSnap <= "15:45")) {
 		_ = tb.db.SaveFOStrikeOISnapshots(ctx, dbSnapshots)
 	}
 	if tb.oiDeltaBuffer != nil && len(dbSnapshots) > 0 && hhmmSnap >= "09:16" && hhmmSnap <= "15:45" {
