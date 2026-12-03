@@ -370,15 +370,20 @@ func (tb *TradingBot) FetchLiveFuturesBuildups(ctx context.Context, force bool) 
 	}
 	nowIST := data.NowIST()
 	todayStr := nowIST.Format("2006-01-02")
+	hhmm := nowIST.Format("15:04")
+	isPreMarket := hhmm >= "09:05" && hhmm <= "09:14"
 
-	// Load real previous trading day closing futures OI from futures_buildup_snapshots on date rollout
+	// Load real previous trading day closing futures OI from futures_buildup_snapshots on date rollout.
+	// Only lock futBaselineDate when DB returns rows so transient errors don't force OIDayLow fallback all day.
 	tb.ifpMu.Lock()
-	if tb.futBaselineDate != todayStr || tb.futBaselineOI == nil {
-		tb.futBaselineOI = make(map[string]int64)
-		tb.futBaselineDate = todayStr
+	if !isPreMarket && (tb.futBaselineDate != todayStr || len(tb.futBaselineOI) == 0) {
+		if tb.futBaselineOI == nil || tb.futBaselineDate != todayStr {
+			tb.futBaselineOI = make(map[string]int64)
+		}
 		if tb.db != nil {
 			if prevOI, dbErr := tb.db.GetPreviousTradingDayFuturesOI(ctx, todayStr); dbErr == nil && len(prevOI) > 0 {
 				tb.futBaselineOI = prevOI
+				tb.futBaselineDate = todayStr
 			}
 		}
 	}
@@ -454,6 +459,13 @@ func (tb *TradingBot) FetchLiveFuturesBuildups(ctx context.Context, force bool) 
 		}
 
 		curOI := int64(fq.OI)
+		if isPreMarket && curOI > 0 {
+			if tb.futBaselineOI == nil || tb.futBaselineDate != todayStr {
+				tb.futBaselineOI = make(map[string]int64)
+			}
+			tb.futBaselineOI[t.symbol] = curOI
+			tb.futBaselineDate = todayStr
+		}
 		prevOI := tb.futBaselineOI[t.symbol]
 		if prevOI <= 0 {
 			if fq.OIDayLow > 0 {
@@ -492,7 +504,7 @@ func (tb *TradingBot) FetchLiveFuturesBuildups(ctx context.Context, force bool) 
 		return math.Abs(records[i].OIChangePct) > math.Abs(records[j].OIChangePct)
 	})
 
-	if tb.db != nil && len(records) > 0 {
+	if tb.db != nil && len(records) > 0 && !isPreMarket {
 		_ = tb.db.SaveFuturesBuildupSnapshots(ctx, todayStr, records)
 	}
 

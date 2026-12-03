@@ -113,12 +113,15 @@ func (tb *TradingBot) runDailyStrategyScheduler(loc *time.Location) {
 				morningScannerDone = true
 			}
 
-			// 2b-oi. Pre-Market Settled OI Baseline Sync (09:10:00..09:14:55 IST) for exact real-time IndexOI match
+			// 2b-oi. Pre-Market Settled OI Baseline Sync (09:10:00..09:14:55 IST) for exact real-time IndexOI & Futures match
 			preMarketOIBoundary := time.Date(now.Year(), now.Month(), now.Day(), 9, 10, 0, 0, loc)
 			preMarketOIEnd := time.Date(now.Year(), now.Month(), now.Day(), 9, 15, 0, 0, loc)
 			if isTradingDay && !preMarketOIBaselineDone && !now.Before(preMarketOIBoundary) && now.Before(preMarketOIEnd) {
 				preMarketOIBaselineDone = true
-				go tb.CollectIndexOIMinuteSnapshot(tb.ctx)
+				go func() {
+					tb.CollectIndexOIMinuteSnapshot(tb.ctx)
+					_, _, _ = tb.FetchLiveFuturesBuildups(tb.ctx, true)
+				}()
 			}
 
 			// 2c. Market Open Indicator Buffer Warm-Up Verification (09:15:00 IST)
