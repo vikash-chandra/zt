@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"go.uber.org/zap"
 	"zerodha-trading/data"
@@ -143,5 +144,62 @@ func TestHandleFootprintsRecentParsesDateAndLimit(t *testing.T) {
 	}
 	if _, ok := resp["last_zerodha_data"]; !ok {
 		t.Errorf("expected last_zerodha_data key in /api/footprints/recent response")
+	}
+}
+
+type mockPrevOIBroker struct {
+	*MockBrokerClient
+	calls int
+	data  map[int][]data.HistoricalData
+}
+
+func (m *mockPrevOIBroker) GetHistoricalData(instrumentToken int, interval string, fromTime time.Time, toTime time.Time, continuous bool, oi bool) ([]data.HistoricalData, error) {
+	m.calls++
+	return m.data[instrumentToken], nil
+}
+
+func TestGetCachedPrevDayOI_AndNegativeUnwinding(t *testing.T) {
+	prevDayOICacheMu.Lock()
+	prevDayOICacheDate = ""
+	prevDayOICache = make(map[uint32]int64)
+	prevDayOICacheMu.Unlock()
+
+	nowIST := data.NowIST()
+	todayStr := nowIST.Format("2006-01-02")
+	yesterday := nowIST.AddDate(0, 0, -1)
+	twoDaysAgo := nowIST.AddDate(0, 0, -2)
+
+	broker := &mockPrevOIBroker{
+		MockBrokerClient: &MockBrokerClient{},
+		data: map[int][]data.HistoricalData{
+			12345: {
+				{Date: twoDaysAgo, OI: 4000000},
+				{Date: yesterday, OI: 5271370},
+				{Date: nowIST, OI: 4800000}, // Today's candle must be ignored
+			},
+		},
+	}
+
+	tb := &TradingBot{kiteClient: broker}
+
+	prevOI := tb.getCachedPrevDayOI(context.Background(), 12345, todayStr)
+	if prevOI != 5271370 {
+		t.Fatalf("expected yesterday closing OI 5271370, got %d", prevOI)
+	}
+	if broker.calls != 1 {
+		t.Fatalf("expected 1 historical call, got %d", broker.calls)
+	}
+
+	// Second call on the same day must hit cache (calls stays 1)
+	prevOI2 := tb.getCachedPrevDayOI(context.Background(), 12345, todayStr)
+	if prevOI2 != 5271370 || broker.calls != 1 {
+		t.Fatalf("expected cached 5271370 with calls=1, got %d (calls=%d)", prevOI2, broker.calls)
+	}
+
+	// Verify negative OI unwinding (current OI 4,800,000 < prevDayOI 5,271,370)
+	curOI := int64(4800000)
+	oiChange := curOI - prevOI
+	if oiChange != -471370 {
+		t.Fatalf("expected negative OI unwinding -471370, got %d", oiChange)
 	}
 }

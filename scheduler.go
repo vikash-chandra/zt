@@ -219,8 +219,8 @@ func (tb *TradingBot) runDailyStrategyScheduler(loc *time.Location) {
 				}()
 			}
 
-			// 5d. IndexOI 1-Minute Snapshot Collector (09:16..15:30 IST)
-			if isTradingDay && (data.IsMarketOpen(now) || (now.Hour() == 15 && now.Minute() == 30 && now.Second() <= 10)) && (now.Hour() > 9 || (now.Hour() == 9 && now.Minute() >= 16)) && now.Minute() != lastIndexOIMinute {
+			// 5d. IndexOI 1-Minute Snapshot Collector (09:16..15:32 IST to capture post-close NSE OI flush)
+			if isTradingDay && (data.IsMarketOpen(now) || (now.Hour() == 15 && (now.Minute() == 30 || now.Minute() == 31 || (now.Minute() == 32 && now.Second() <= 15)))) && (now.Hour() > 9 || (now.Hour() == 9 && now.Minute() >= 16)) && now.Minute() != lastIndexOIMinute {
 				lastIndexOIMinute = now.Minute()
 				go tb.CollectIndexOIMinuteSnapshot(tb.ctx)
 			}

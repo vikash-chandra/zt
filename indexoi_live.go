@@ -21,7 +21,50 @@ import (
 var (
 	stockChainCacheMu sync.RWMutex
 	stockChainCache   = make(map[string]cachedStockChain)
+
+	prevDayOICacheMu   sync.RWMutex
+	prevDayOICacheDate string
+	prevDayOICache     = make(map[uint32]int64)
 )
+
+// getCachedPrevDayOI returns the previous trading day's closing OI for an option contract token
+// using Zerodha daily historical candles, cached once per trading day per token.
+func (tb *TradingBot) getCachedPrevDayOI(ctx context.Context, token uint32, todayStr string) int64 {
+	if token == 0 || tb.kiteClient == nil {
+		return 0
+	}
+	prevDayOICacheMu.RLock()
+	if prevDayOICacheDate == todayStr {
+		if oi, ok := prevDayOICache[token]; ok {
+			prevDayOICacheMu.RUnlock()
+			return oi
+		}
+	}
+	prevDayOICacheMu.RUnlock()
+
+	nowIST := data.NowIST()
+	from := nowIST.AddDate(0, 0, -7)
+	to := nowIST
+	candles, err := tb.kiteClient.GetHistoricalData(int(token), "day", from, to, false, true)
+	var prevOI int64
+	if err == nil {
+		for _, c := range candles {
+			cDate := data.NormalizeToIST(c.Date).Format("2006-01-02")
+			if cDate < todayStr && c.OI > 0 {
+				prevOI = c.OI
+			}
+		}
+	}
+
+	prevDayOICacheMu.Lock()
+	if prevDayOICacheDate != todayStr {
+		prevDayOICacheDate = todayStr
+		prevDayOICache = make(map[uint32]int64)
+	}
+	prevDayOICache[token] = prevOI
+	prevDayOICacheMu.Unlock()
+	return prevOI
+}
 
 type cachedStockChain struct {
 	fetchedAt time.Time
@@ -199,11 +242,15 @@ func (tb *TradingBot) FetchStockOptionChain(ctx context.Context, symbol string, 
 		ceQ := optQuotes["NFO:"+p.ce.TradingSymbol]
 		peQ := optQuotes["NFO:"+p.pe.TradingSymbol]
 		cChg := int64(0)
-		if ceQ.OIDayLow > 0 && ceQ.OI >= ceQ.OIDayLow {
+		if prevCOI := tb.getCachedPrevDayOI(ctx, p.ce.InstrumentToken, todayStr); prevCOI > 0 {
+			cChg = ceQ.OI - prevCOI
+		} else if ceQ.OIDayLow > 0 && ceQ.OI >= ceQ.OIDayLow {
 			cChg = ceQ.OI - ceQ.OIDayLow
 		}
 		pChg := int64(0)
-		if peQ.OIDayLow > 0 && peQ.OI >= peQ.OIDayLow {
+		if prevPOI := tb.getCachedPrevDayOI(ctx, p.pe.InstrumentToken, todayStr); prevPOI > 0 {
+			pChg = peQ.OI - prevPOI
+		} else if peQ.OIDayLow > 0 && peQ.OI >= peQ.OIDayLow {
 			pChg = peQ.OI - peQ.OIDayLow
 		}
 		cLTPChg := 0.0

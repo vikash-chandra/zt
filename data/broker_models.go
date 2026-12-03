@@ -76,6 +76,7 @@ type HistoricalData struct {
 	Low    float64
 	Close  float64
 	Volume int64
+	OI     int64
 }
 
 // Instrument represents a security contract or symbol

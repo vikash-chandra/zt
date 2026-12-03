@@ -252,11 +252,15 @@ func (tb *TradingBot) RefreshFOSnapshotForSymbol(ctx context.Context, symbol str
 		var cOIChg, pOIChg int64
 		if prevPair, ok := priorCloseOI[st]; ok && prevPair[0] > 0 {
 			cOIChg = cOI - prevPair[0]
+		} else if prevCOI := tb.getCachedPrevDayOI(ctx, pair.ce.InstrumentToken, todayStr); prevCOI > 0 {
+			cOIChg = cOI - prevCOI
 		} else if ceQ.OIDayLow > 0 && cOI >= ceQ.OIDayLow {
 			cOIChg = cOI - ceQ.OIDayLow
 		}
 		if prevPair, ok := priorCloseOI[st]; ok && prevPair[1] > 0 {
 			pOIChg = pOI - prevPair[1]
+		} else if prevPOI := tb.getCachedPrevDayOI(ctx, pair.pe.InstrumentToken, todayStr); prevPOI > 0 {
+			pOIChg = pOI - prevPOI
 		} else if peQ.OIDayLow > 0 && pOI >= peQ.OIDayLow {
 			pOIChg = pOI - peQ.OIDayLow
 		}

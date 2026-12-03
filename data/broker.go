@@ -202,6 +202,7 @@ func (a *ZerodhaBrokerAdapter) GetHistoricalData(instrumentToken int, interval s
 			Low:    d.Low,
 			Close:  d.Close,
 			Volume: int64(d.Volume),
+			OI:     int64(d.OI),
 		}
 	}
 	return data, nil
