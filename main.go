@@ -3234,12 +3234,12 @@ func (tb *TradingBot) runOptionsBotLoop(loc *time.Location) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 
-	// On startup, reset daily state for all index managers if no open position is currently active
+	// On startup, only reset daily state if we are on a new trading day (never wipe same-day state on pod restart)
+	startupNowIST := time.Now().In(loc)
 	for _, idxName := range []string{"NIFTY 50", "NIFTY BANK", "BSE SENSEX", "FINNIFTY", "MIDCPNIFTY"} {
 		spec, _ := data.ResolveIndexSpec(idxName)
 		if mgr := tb.GetOptionsPosManager(spec.Name); mgr != nil {
-			if mgr.GetActivePosition() == nil {
-				mgr.ResetDailyState()
+			if mgr.ResetDailyStateIfNewDay(startupNowIST) {
 				_ = mgr.SaveState(tb.ctx)
 			}
 		}
@@ -3354,6 +3354,7 @@ func (tb *TradingBot) runOptionsBotLoop(loc *time.Location) {
 
 				if isNewDay {
 					mgr.ResetDailyState()
+					_ = mgr.SaveState(tb.ctx)
 				}
 
 				// 1. If Position Active: Check 50% Stop-Loss & EOD Auto Square-Off
@@ -3644,7 +3645,7 @@ func (tb *TradingBot) runOptionsBotLoop(loc *time.Location) {
 						}
 					}
 
-					if action == "REVERSAL" && hasActive {
+					if (action == "REVERSAL" || action == "REVERSAL_EXIT_ONLY") && hasActive {
 						activeQty, _ := status["active_qty"].(int)
 						optPos := mgr.GetActivePosition()
 						exitPrem := 0.0

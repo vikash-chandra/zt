@@ -67,6 +67,7 @@ type OptionsPositionManager struct {
 	trailSLBufferTicks      int
 	maxTradesPerDay         int
 	tradesToday             int
+	lastResetDate           string
 	multiplier              int
 	lastTrend               string
 	slStoppedTrend          string
@@ -363,13 +364,28 @@ func (m *OptionsPositionManager) LoadStateFromDB(ctx context.Context) error {
 		return err
 	}
 
-	m.multiplier = st.Multiplier
-	if m.multiplier <= 0 {
-		m.multiplier = 1
+	todayStr := now.Format("2006-01-02")
+	isSameDayState := false
+	if !st.UpdatedAt.IsZero() {
+		isSameDayState = data.NormalizeToIST(st.UpdatedAt).Format("2006-01-02") == todayStr
 	}
-	m.lastTrend = st.LastTrend
-	m.slStoppedTrend = st.SLStoppedTrend
-	m.awaitingReversal = st.AwaitingReversal
+
+	if isSameDayState {
+		m.multiplier = st.Multiplier
+		if m.multiplier <= 0 {
+			m.multiplier = 1
+		}
+		m.lastTrend = st.LastTrend
+		m.slStoppedTrend = st.SLStoppedTrend
+		m.awaitingReversal = st.AwaitingReversal
+	} else {
+		m.multiplier = 1
+		m.lastTrend = "NEUTRAL"
+		m.slStoppedTrend = ""
+		m.awaitingReversal = false
+	}
+	m.lastResetDate = todayStr
+
 	if st.PaperBalance > 0 {
 		m.paperBalance = st.PaperBalance
 	}
@@ -548,8 +564,34 @@ func (m *OptionsPositionManager) EndExit() {
 	m.isExiting = false
 }
 
+// isActivePositionReversalLocked reports whether trend opposes the currently active option position.
+// Caller must hold m.mu.
+func (m *OptionsPositionManager) isActivePositionReversalLocked(trend string) bool {
+	if m.activePosition == nil {
+		return false
+	}
+	activeType := m.activePosition.OptionType
+	if activeType == "" {
+		if strings.Contains(m.activePosition.Symbol, "PE") {
+			activeType = "PE"
+		} else if strings.Contains(m.activePosition.Symbol, "CE") {
+			activeType = "CE"
+		}
+	}
+	if activeType == "PE" && trend == "BEARISH" {
+		return true
+	}
+	if activeType == "CE" && trend == "BULLISH" {
+		return true
+	}
+	if m.lastTrend != "NEUTRAL" && m.lastTrend != "" && trend != m.lastTrend {
+		return true
+	}
+	return false
+}
+
 // EvaluateSignal evaluates a 5m candle close trend signal and determines trade actions
-// Returns action: "OPEN_INITIAL", "REVERSAL", "IGNORE", "NONE"
+// Returns action: "OPEN_INITIAL", "REVERSAL", "REVERSAL_EXIT_ONLY", "IGNORE", "NONE"
 func (m *OptionsPositionManager) EvaluateSignal(trend string) (string, int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -558,8 +600,20 @@ func (m *OptionsPositionManager) EvaluateSignal(trend string) (string, int) {
 		return "NONE", 0
 	}
 
-	// 1. Check daily trades limit for this options index
+	// 1. Check daily trades limit for this options index.
+	// If an opposing active position is still open when the cap is reached, allow squaring it off
+	// on a genuine trend reversal without opening a new trade ("REVERSAL_EXIT_ONLY").
 	if m.maxTradesPerDay > 0 && m.tradesToday >= m.maxTradesPerDay {
+		if m.isActivePositionReversalLocked(trend) {
+			m.logger.Info("Options max trades per day reached - squaring off opposing position on trend reversal without new entry",
+				zap.String("index", m.indexSymbol),
+				zap.String("old_trend", m.lastTrend),
+				zap.String("new_trend", trend),
+				zap.Int("trades_today", m.tradesToday),
+				zap.Int("max_trades_per_day", m.maxTradesPerDay),
+			)
+			return "REVERSAL_EXIT_ONLY", 0
+		}
 		m.logger.Warn("Options max trades per day reached for index - trade skipped",
 			zap.String("index", m.indexSymbol),
 			zap.Int("trades_today", m.tradesToday),
@@ -602,25 +656,7 @@ func (m *OptionsPositionManager) EvaluateSignal(trend string) (string, int) {
 	}
 
 	// 4. Trend Reversal: Active position exists and trend flips opposite (e.g. BULLISH -> BEARISH)
-	activeType := m.activePosition.OptionType
-	if activeType == "" {
-		if strings.Contains(m.activePosition.Symbol, "PE") {
-			activeType = "PE"
-		} else if strings.Contains(m.activePosition.Symbol, "CE") {
-			activeType = "CE"
-		}
-	}
-
-	isReversal := false
-	if activeType == "PE" && trend == "BEARISH" {
-		isReversal = true
-	} else if activeType == "CE" && trend == "BULLISH" {
-		isReversal = true
-	} else if m.lastTrend != "NEUTRAL" && trend != m.lastTrend {
-		isReversal = true
-	}
-
-	if isReversal {
+	if m.isActivePositionReversalLocked(trend) {
 		nextMultiplier := m.multiplier
 		if m.multiplierOnReversal && nextMultiplier < m.maxMultiplier {
 			nextMultiplier++
@@ -656,16 +692,38 @@ func (m *OptionsPositionManager) GetTradesToday() int {
 	return m.tradesToday
 }
 
-// ResetDailyState resets position manager state (lastTrend to NEUTRAL, multiplier to 1, tradesToday to 0) on a new trading day
-func (m *OptionsPositionManager) ResetDailyState() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *OptionsPositionManager) resetDailyStateLocked(todayStr string) {
 	m.multiplier = 1
 	m.lastTrend = "NEUTRAL"
 	m.awaitingReversal = false
 	m.slStoppedTrend = ""
 	m.tradesToday = 0
 	m.pendingBreakout = OptionsPendingBreakout{}
+	m.lastResetDate = todayStr
+}
+
+// ResetDailyState resets position manager state (lastTrend to NEUTRAL, multiplier to 1, tradesToday to 0) on a new trading day
+func (m *OptionsPositionManager) ResetDailyState() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.resetDailyStateLocked(time.Now().In(data.ISTLocation).Format("2006-01-02"))
+}
+
+// ResetDailyStateIfNewDay resets daily counters only if now (in IST) is on a different calendar day than lastResetDate.
+// Same-day pod restarts preserve tradesToday, awaitingReversal, slStoppedTrend, lastTrend, and multiplier.
+func (m *OptionsPositionManager) ResetDailyStateIfNewDay(now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	todayStr := now.In(data.ISTLocation).Format("2006-01-02")
+	if m.lastResetDate == todayStr {
+		return false
+	}
+	if m.activePosition != nil {
+		m.lastResetDate = todayStr
+		return false
+	}
+	m.resetDailyStateLocked(todayStr)
+	return true
 }
 
 // ResetDailyMultiplier resets lot multiplier back to 1 on a new trading day
@@ -679,6 +737,9 @@ func (m *OptionsPositionManager) OnTradeOpened(orderID, symbol, optionType strin
 	defer m.mu.Unlock()
 
 	m.tradesToday++
+	if m.lastResetDate == "" {
+		m.lastResetDate = time.Now().In(data.ISTLocation).Format("2006-01-02")
+	}
 
 	createdTime := time.Now()
 	expiryDate := ""
@@ -1265,6 +1326,10 @@ func (m *OptionsPositionManager) SetPendingBreakout(trend, action string, master
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if m.maxTradesPerDay > 0 && m.tradesToday >= m.maxTradesPerDay {
+		m.pendingBreakout = OptionsPendingBreakout{}
+		return
+	}
 	if trend != "BULLISH" && trend != "BEARISH" {
 		return
 	}

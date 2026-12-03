@@ -669,5 +669,204 @@ func TestOptionsBreakoutMultiplierSafety(t *testing.T) {
 	}
 }
 
+// TestOptionsMaxTradesPerDay_SLAndOppositeSignalBlocked verifies that once maxTradesPerDay is reached
+// (even after an SL hit and opposite trend reversal), no further entries are allowed across all indices.
+func TestOptionsMaxTradesPerDay_SLAndOppositeSignalBlocked(t *testing.T) {
+	logger := zap.NewNop()
+	indices := []struct {
+		name string
+		lot  int
+		sym  string
+	}{
+		{"NIFTY 50", 65, "NIFTY26D0825650PE"},
+		{"NIFTY BANK", 30, "BANKNIFTY26DEC52000PE"},
+		{"BSE SENSEX", 20, "SENSEX26D1175000PE"},
+		{"FINNIFTY", 60, "FINNIFTY26DEC24000PE"},
+		{"MIDCPNIFTY", 120, "MIDCPNIFTY26DEC12500PE"},
+	}
+
+	c := data.Candle{Time: time.Date(2026, 12, 3, 9, 25, 0, 0, data.ISTLocation), High: 25680, Low: 25620}
+
+	for _, idx := range indices {
+		t.Run(idx.name, func(t *testing.T) {
+			mgr := NewIndexOptionsPositionManager(nil, logger, idx.name, idx.lot, 3, 50.0, 1000000.0)
+			mgr.SetMaxTradesPerDay(1)
+
+			action, qty := mgr.EvaluateSignal("BULLISH")
+			if action != "OPEN_INITIAL" || qty != idx.lot {
+				t.Fatalf("expected OPEN_INITIAL qty %d, got %s qty %d", idx.lot, action, qty)
+			}
+
+			mgr.OnTradeOpened("ord-1", idx.sym, "PE", idx.lot, 100.0)
+			if mgr.GetTradesToday() != 1 {
+				t.Fatalf("expected tradesToday=1, got %d", mgr.GetTradesToday())
+			}
+
+			// SL hit on Trade 1
+			mgr.OnSLHit(150.10)
+
+			// Same-trend signal must be IGNORED
+			if act, q := mgr.EvaluateSignal("BULLISH"); act != "IGNORE" || q != 0 {
+				t.Fatalf("expected IGNORE/0 for same trend after maxTradesPerDay reached, got %s/%d", act, q)
+			}
+
+			// Opposite-trend signal must ALSO be IGNORED (cap reached, no active position to exit)
+			if act, q := mgr.EvaluateSignal("BEARISH"); act != "IGNORE" || q != 0 {
+				t.Fatalf("expected IGNORE/0 for opposite trend after maxTradesPerDay reached, got %s/%d", act, q)
+			}
+
+			// Defense-in-depth: SetPendingBreakout must refuse to arm when cap is reached
+			mgr.SetPendingBreakout("BEARISH", "OPEN_INITIAL", c, 2, 1)
+			if pb := mgr.GetPendingBreakout(); pb.Trend != "" {
+				t.Fatalf("expected pending breakout not to arm when maxTradesPerDay reached, got %+v", pb)
+			}
+		})
+	}
+}
+
+// TestOptionsMaxTradesPerDay_ReversalExitOnlyWithoutNewEntry verifies that when maxTradesPerDay is reached
+// while an active opposing position is still open, a SuperTrend reversal returns REVERSAL_EXIT_ONLY
+// so the active trade is squared off without opening a new trade.
+func TestOptionsMaxTradesPerDay_ReversalExitOnlyWithoutNewEntry(t *testing.T) {
+	logger := zap.NewNop()
+
+	// Case A: Active CE (BEARISH) -> BULLISH reversal at cap=1 -> REVERSAL_EXIT_ONLY
+	mgrCE := NewIndexOptionsPositionManager(nil, logger, "NIFTY 50", 65, 3, 50.0, 1000000.0)
+	mgrCE.SetMaxTradesPerDay(1)
+
+	if act, qty := mgrCE.EvaluateSignal("BEARISH"); act != "OPEN_INITIAL" || qty != 65 {
+		t.Fatalf("expected OPEN_INITIAL/65, got %s/%d", act, qty)
+	}
+	mgrCE.OnTradeOpened("ord-ce", "NIFTY26D0825850CE", "CE", 65, 110.0)
+
+	// Same trend when cap is reached -> IGNORE (no new trade, no exit)
+	if act, qty := mgrCE.EvaluateSignal("BEARISH"); act != "IGNORE" || qty != 0 {
+		t.Fatalf("expected IGNORE/0 on continuing BEARISH at cap, got %s/%d", act, qty)
+	}
+
+	// Reversal to BULLISH while tradesToday==maxTradesPerDay -> REVERSAL_EXIT_ONLY
+	if act, qty := mgrCE.EvaluateSignal("BULLISH"); act != "REVERSAL_EXIT_ONLY" || qty != 0 {
+		t.Fatalf("expected REVERSAL_EXIT_ONLY/0, got %s/%d", act, qty)
+	}
+
+	// After squaring off active trade, subsequent signals must be IGNORED (no new trade)
+	mgrCE.OnTradeClosed(95.0)
+	if act, qty := mgrCE.EvaluateSignal("BULLISH"); act != "IGNORE" || qty != 0 {
+		t.Fatalf("expected IGNORE/0 after reversal exit closed active position, got %s/%d", act, qty)
+	}
+
+	// Case B: Active PE (BULLISH) -> BEARISH reversal at cap=1 -> REVERSAL_EXIT_ONLY
+	mgrPE := NewIndexOptionsPositionManager(nil, logger, "NIFTY BANK", 30, 3, 50.0, 1000000.0)
+	mgrPE.SetMaxTradesPerDay(1)
+
+	if act, qty := mgrPE.EvaluateSignal("BULLISH"); act != "OPEN_INITIAL" || qty != 30 {
+		t.Fatalf("expected OPEN_INITIAL/30, got %s/%d", act, qty)
+	}
+	mgrPE.OnTradeOpened("ord-pe", "BANKNIFTY26DEC52000PE", "PE", 30, 200.0)
+
+	if act, qty := mgrPE.EvaluateSignal("BEARISH"); act != "REVERSAL_EXIT_ONLY" || qty != 0 {
+		t.Fatalf("expected REVERSAL_EXIT_ONLY/0 for PE->BEARISH, got %s/%d", act, qty)
+	}
+}
+
+// TestOptionsMaxTradesPerDay_MultiTradeReversalAndPostSLGuard verifies full lifecycle with maxTradesPerDay=3:
+// SL hit -> post-SL guard blocks same-trend -> opposite trend opens 1x -> reversal opens 2x -> cap reached -> reversal exits without 4th trade.
+func TestOptionsMaxTradesPerDay_MultiTradeReversalAndPostSLGuard(t *testing.T) {
+	logger := zap.NewNop()
+	mgr := NewIndexOptionsPositionManager(nil, logger, "NIFTY 50", 65, 3, 50.0, 1000000.0)
+	mgr.UpdateConfig(&data.OptionsIndexConfig{
+		BaseLotSize:             65,
+		MaxMultiplier:           3,
+		MultiplierOnReversal:    true,
+		SLPct:                   50.0,
+		SLBufferTicks:           2,
+		MasterCandleBufferTicks: 2,
+		TrailSLEnabled:          false,
+		TrailSLPct:              15.0,
+		TrailSLBufferTicks:      2,
+		MaxTradesPerDay:         3,
+	})
+
+	// Trade 1: BULLISH PE
+	act, qty := mgr.EvaluateSignal("BULLISH")
+	if act != "OPEN_INITIAL" || qty != 65 {
+		t.Fatalf("expected OPEN_INITIAL/65, got %s/%d", act, qty)
+	}
+	mgr.OnTradeOpened("t1", "NIFTY26D0825650PE", "PE", 65, 100.0)
+	mgr.OnSLHit(150.10)
+
+	// Same trend blocked by post-SL guard
+	if act, _ = mgr.EvaluateSignal("BULLISH"); act != "IGNORE" {
+		t.Fatalf("expected IGNORE during post-SL guard, got %s", act)
+	}
+
+	// Trade 2: Opposite BEARISH clears guard, opens 1x
+	act, qty = mgr.EvaluateSignal("BEARISH")
+	if act != "OPEN_INITIAL" || qty != 65 {
+		t.Fatalf("expected OPEN_INITIAL/65 on opposite trend post-SL, got %s/%d", act, qty)
+	}
+	mgr.OnTradeOpened("t2", "NIFTY26D0825850CE", "CE", 65, 110.0)
+
+	// Trade 3: Reversal to BULLISH -> REVERSAL with 2x (130)
+	act, qty = mgr.EvaluateSignal("BULLISH")
+	if act != "REVERSAL" || qty != 130 {
+		t.Fatalf("expected REVERSAL/130, got %s/%d", act, qty)
+	}
+	mgr.OnTradeClosed(90.0)
+	mgr.OnTradeOpened("t3", "NIFTY26D0825700PE", "PE", 130, 105.0)
+	if mgr.GetTradesToday() != 3 {
+		t.Fatalf("expected tradesToday=3, got %d", mgr.GetTradesToday())
+	}
+
+	// Reversal to BEARISH at cap=3 -> must exit Trade 3 cleanly via REVERSAL_EXIT_ONLY, not open Trade 4
+	act, qty = mgr.EvaluateSignal("BEARISH")
+	if act != "REVERSAL_EXIT_ONLY" || qty != 0 {
+		t.Fatalf("expected REVERSAL_EXIT_ONLY/0 at cap=3, got %s/%d", act, qty)
+	}
+	mgr.OnTradeClosed(80.0)
+	if act, qty = mgr.EvaluateSignal("BEARISH"); act != "IGNORE" || qty != 0 {
+		t.Fatalf("expected IGNORE/0 after cap=3 exit, got %s/%d", act, qty)
+	}
+}
+
+// TestOptionsResetDailyStateIfNewDay_PreservesSameDayRestart verifies that a pod/container restart
+// on the same trading day does NOT wipe tradesToday or post-SL awaitingReversal state,
+// while a new calendar day resets them cleanly.
+func TestOptionsResetDailyStateIfNewDay_PreservesSameDayRestart(t *testing.T) {
+	logger := zap.NewNop()
+	mgr := NewIndexOptionsPositionManager(nil, logger, "NIFTY 50", 65, 3, 50.0, 1000000.0)
+	mgr.SetMaxTradesPerDay(1)
+
+	// Simulate Trade 1 opened & stopped out today
+	mgr.EvaluateSignal("BULLISH")
+	mgr.OnTradeOpened("t1", "NIFTY26D0825650PE", "PE", 65, 100.0)
+	mgr.OnSLHit(150.10)
+
+	// Same-day restart later in the morning (e.g. 09:50 IST): must NOT reset!
+	sameDayNow := time.Now().In(data.ISTLocation)
+	if reset := mgr.ResetDailyStateIfNewDay(sameDayNow); reset {
+		t.Fatalf("expected ResetDailyStateIfNewDay to return false on same-day restart")
+	}
+	if mgr.GetTradesToday() != 1 {
+		t.Fatalf("expected tradesToday=1 preserved on same-day restart, got %d", mgr.GetTradesToday())
+	}
+	if !mgr.IsAwaitingReversal() {
+		t.Fatalf("expected awaitingReversal=true preserved on same-day restart")
+	}
+
+	// Next trading day: must reset!
+	nextDay := sameDayNow.AddDate(0, 0, 1)
+	if reset := mgr.ResetDailyStateIfNewDay(nextDay); !reset {
+		t.Fatalf("expected ResetDailyStateIfNewDay to return true on next trading day")
+	}
+	if mgr.GetTradesToday() != 0 {
+		t.Fatalf("expected tradesToday=0 after new-day reset, got %d", mgr.GetTradesToday())
+	}
+	if mgr.IsAwaitingReversal() {
+		t.Fatalf("expected awaitingReversal=false after new-day reset")
+	}
+}
+
+
 
 
