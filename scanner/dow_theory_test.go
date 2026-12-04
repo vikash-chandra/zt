@@ -185,3 +185,23 @@ func TestDetectSwingDoji(t *testing.T) {
 		t.Errorf("expected isDoji=false for normal candle, got true")
 	}
 }
+
+func TestDetectSwingDoji_CIPLA_RealClose(t *testing.T) {
+	// Real CIPLA 2026-12-04 daily candle (official close 1477.6, not post-market LTP 1470.0)
+	cipla := data.Candle{
+		Open:  1470.0,
+		High:  1480.1,
+		Low:   1448.0,
+		Close: 1477.6,
+	}
+	_, _, wickPct, upperPct, lowerPct, _ := DetectSwingDoji(cipla, 1471.90, 1420.0)
+	if wickPct != 76.3 {
+		t.Errorf("expected wickPct 76.3%%, got %.1f%%", wickPct)
+	}
+	if upperPct != 7.8 {
+		t.Errorf("expected upperPct 7.8%%, got %.1f%%", upperPct)
+	}
+	if lowerPct != 68.5 {
+		t.Errorf("expected lowerPct 68.5%%, got %.1f%%", lowerPct)
+	}
+}

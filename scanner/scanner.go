@@ -240,7 +240,9 @@ func (s *QuantScanner) analyzeStock(ctx context.Context, symbol string, token in
 			Volume: q.VolumeTraded,
 		}
 		if hasTodayCandle && len(candles) > 0 {
-			if liveDaily.Volume >= candles[len(candles)-1].Volume || liveDaily.Close != candles[len(candles)-1].Close {
+			// Only overwrite an existing today's daily candle during live market hours;
+			// post-market GetQuote LastPrice reflects 15:40-16:00 closing-session trades rather than NSE's official weighted close.
+			if data.IsMarketOpen(nowIST) && (liveDaily.Volume >= candles[len(candles)-1].Volume || liveDaily.Close != candles[len(candles)-1].Close) {
 				candles[len(candles)-1] = liveDaily
 			}
 		} else {
