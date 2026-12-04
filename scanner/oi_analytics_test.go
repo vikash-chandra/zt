@@ -96,3 +96,21 @@ func TestBuildOIPulseView_NoFutureCheckpoints(t *testing.T) {
 		t.Fatalf("expected last checkpoint 13:15, got %s", lastCP.CheckpointTime)
 	}
 }
+
+func TestBuildOptionChainAView_StockWorksAfterHours(t *testing.T) {
+	loc := data.ISTLocation
+	afterHours := time.Date(2026, 12, 4, 21, 58, 0, 0, loc)
+	exp := time.Date(2026, 12, 31, 0, 0, 0, 0, loc)
+	snaps := []data.FOStrikeOISnapshot{
+		{Symbol: "RELIANCE", ExpiryDate: exp, StrikePrice: 1500, CallOI: 100000, PutOI: 80000, CallLTP: 25, PutLTP: 20, SpotPrice: 1505, LotSize: 500, SnapshotTime: afterHours},
+		{Symbol: "RELIANCE", ExpiryDate: exp, StrikePrice: 1520, CallOI: 120000, PutOI: 60000, CallLTP: 15, PutLTP: 30, SpotPrice: 1505, LotSize: 500, SnapshotTime: afterHours},
+	}
+
+	view := BuildOptionChainAView("RELIANCE", "2026-12-04", "", true, true, snaps, []string{"2026-12-04"})
+	if len(view.Rows) != 2 {
+		t.Fatalf("expected 2 stock option chain rows after hours, got %d", len(view.Rows))
+	}
+	if view.Rows[0].StrikePrice != 1520 {
+		t.Fatalf("expected descending sort starting at 1520, got %.0f", view.Rows[0].StrikePrice)
+	}
+}

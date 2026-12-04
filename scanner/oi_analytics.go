@@ -726,7 +726,9 @@ func BuildOptionChainAView(
 	history []data.FOStrikeOISnapshot,
 	availableDates []string,
 ) OptionChainAViewResponse {
-	history = filterMarketSessionSnapshots(history)
+	if !isStock {
+		history = filterMarketSessionSnapshots(history)
+	}
 	resp := OptionChainAViewResponse{
 		Symbol:         symbol,
 		IsStock:        isStock,
