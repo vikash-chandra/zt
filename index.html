@@ -9085,12 +9085,20 @@
                                             </div>
                                         </div>
                                         <div style="background:rgba(16,185,129,0.07); border:1px solid rgba(16,185,129,0.28); border-radius:6px; padding:0.65rem;">
-                                            <div style="font-weight:800; color:#10b981; margin-bottom:0.25rem;">💡 Simple Layman Example: How to Trade RELIANCE Using This</div>
-                                            <div>
-                                                Suppose <b>RELIANCE</b> Futures is trading at <b>₹1,505</b> (the <b>Gold ATM row</b> is <b>1,500</b>):<br>
-                                                1. <b>Find the Range:</b> Look for the <b>Dark Green</b> Put cell (say <b>1,480</b> = Floor) and the <b>Dark Red</b> Call cell (say <b>1,540</b> = Ceiling). Big players expect RELIANCE to stay between ₹1,480 and ₹1,540.<br>
-                                                2. <b>Spot Bullish Momentum:</b> If <b>1,500</b> &amp; <b>1,480</b> Put OI CHG are <span style="color:#79c5a1; font-weight:700;">Green (+)</span> (Put writers adding support) AND <b>1,520</b> Call OI CHG turns <span style="color:#79c5a1; font-weight:700;">Green (−)</span> (Call writers running away), RELIANCE is likely to break upward toward <b>1,540</b> — look for Call buys or bullish setups.<br>
-                                                3. <b>Spot Bearish Weakness:</b> If <b>1,500</b> Call OI CHG is heavy <span style="color:#dd8d81; font-weight:700;">Red (+)</span> and Put OI CHG turns <span style="color:#dd8d81; font-weight:700;">Red (−)</span> with PCR &lt; 0.7, avoid buying calls — RELIANCE may slide down toward the Dark Green Put floor.
+                                            <div style="font-weight:800; color:#10b981; margin-bottom:0.35rem;">💡 Exact Worked Example: RELIANCE (Date: 2026-12-04 · Expiry: 29 Dec 2026 · Lot: 500)</div>
+                                            <div style="display:flex; flex-direction:column; gap:0.35rem;">
+                                                <div><b>Snapshot Values:</b> Spot/Futures = <b>₹1,347.30</b> · Gold ATM Row = <b>1,350</b> · Summary Bar: <b>(CE)R = 1,400</b>, <b>(PE)S = 1,350</b>, <b>Flip = 1,340</b>, <b>GEX = 281.72 Cr</b>.</div>
+                                                <div><b>Step 1 — Calculate PCR &amp; Spot Dominance (Look at <code>SP ↓ PCR</code> &amp; <code>OI</code> columns):</b><br>
+                                                At ATM <b>1,350</b>: Call <code>OI</code> = <b>25,189</b> (Amber Gold #2) vs Put <code>OI</code> = <b>10,391</b> (Dark Green #1).<br>
+                                                <code>PCR = Put OI ÷ Call OI = 10,391 ÷ 25,189 = 0.41</code> → Since <b>0.41 &lt; 0.70</b>, Call writers outnumber Put writers by <b>2.4×</b> (heavy ceiling at 1,350). Highest Call wall is <b>1,400</b> (Dark Red: <b>29,866</b>, PCR <b>0.30</b>). Strong Put support only starts below at <b>1,330</b> (PCR <b>2.04</b>) &amp; <b>1,320</b> (PCR <b>2.64</b>).</div>
+                                                <div><b>Step 2 — Check Today's Fresh Money (Look at <code>OI CHG</code> &amp; Summary <code>OIChg</code>):</b><br>
+                                                At <b>1,350</b>: Call <code>OI CHG</code> = <span style="color:#dd8d81; font-weight:700;">+406 (Red)</span> &amp; at <b>1,400</b> = <span style="color:#dd8d81; font-weight:700;">+552 (Red)</span>, while Put <code>OI CHG</code> at <b>1,350</b> = <span style="color:#dd8d81; font-weight:700;">-97 (Red)</span>.<br>
+                                                Summary Bar: <code>CALLS OIChg = +1.3%</code> vs <code>PUTS OIChg = +0.1%</code> → Fresh sellers are adding Calls and exiting Puts at 1,350.</div>
+                                                <div><b>Step 3 — Calculate Breakeven / <code>REVERSAL</code> &amp; Verdict (What To Do):</b><br>
+                                                <code>Call REVERSAL</code> at 1,350 = <code>1350 + 31.6 (LTP) ≈ 1,382</code> · <code>Put REVERSAL</code> at 1,350 = <code>1350 - 34.3 (LTP) ≈ 1,318</code>.<br>
+                                                <b>Verdict:</b> <b>Bearish-to-Rangebound (1,330 – 1,380)</b>. Avoid buying Calls below <b>1,350</b> while Call OI CHG stays Red (+).<br>
+                                                • <b>Bearish Entry:</b> Below Gamma <b>Flip (₹1,340)</b> → target <b>₹1,330 / ₹1,318</b>.<br>
+                                                • <b>Bullish Flip Only If:</b> Price holds &gt; <b>₹1,350</b> AND 1,350 Call <code>OI CHG</code> turns <span style="color:#79c5a1; font-weight:700;">Green (−)</span> → target <b>₹1,382 / ₹1,400</b>.</div>
                                             </div>
                                         </div>
                                     </div>
