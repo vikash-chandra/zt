@@ -187,15 +187,20 @@ func (tb *TradingBot) runDailyStrategyScheduler(loc *time.Location) {
 				tb.hardSquareOffOptions()
 			}
 
-			// 4b. Post-Market Historical Data Seeding & Daily Sync (15:31:00 IST)
-			postMarketSeedBoundary := time.Date(now.Year(), now.Month(), now.Day(), 15, 31, 0, 0, loc)
+			// 4b. Post-Market Official F&O Candle Verification & Daily Sync (15:42:00 IST, after NSE close settlement)
+			postMarketSeedBoundary := time.Date(now.Year(), now.Month(), now.Day(), 15, 42, 0, 0, loc)
 			if isTradingDay && !postMarketSeederDone && !now.Before(postMarketSeedBoundary) {
-				tb.triggerPreMarketSeeding("POST_MARKET_EOD")
 				postMarketSeederDone = true
+				go func() {
+					if tb.seeder != nil {
+						_, _ = tb.seeder.VerifyAndRepairFOCandles(tb.ctx, 14)
+					}
+					tb.triggerPreMarketSeeding("POST_MARKET_EOD")
+				}()
 			}
 
-			// 5. Scheduled Quant Stock Scanner EOD Daily Market Close Run (15:35:00 IST)
-			eodScanBoundary := time.Date(now.Year(), now.Month(), now.Day(), 15, 35, 0, 0, loc)
+			// 5. Scheduled Quant Stock Scanner EOD Daily Market Close Run (15:46:00 IST, after F&O verification)
+			eodScanBoundary := time.Date(now.Year(), now.Month(), now.Day(), 15, 46, 0, 0, loc)
 			if isTradingDay && !eodScannerDone && !now.Before(eodScanBoundary) {
 				tb.triggerScheduledQuantScan("EOD")
 				eodScannerDone = true

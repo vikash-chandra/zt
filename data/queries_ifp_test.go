@@ -102,3 +102,35 @@ func TestIFPModelsAndNilGuards(t *testing.T) {
 		t.Errorf("expected OptionSellAction SELL_OTM_PUT, got %s", summary.OptionSellAction)
 	}
 }
+
+func TestComputeFutures3DOISummary(t *testing.T) {
+	// Case 1: 4 trading days (T, T-1, T-2, T-3 baseline)
+	pts := []FuturesOIDayPoint{
+		{TradeDate: "2026-12-04", TotalOI: 11500000, OIChangePct: 4.55},
+		{TradeDate: "2026-12-03", TotalOI: 11000000, OIChangePct: 4.76},
+		{TradeDate: "2026-12-02", TotalOI: 10500000, OIChangePct: 5.00},
+		{TradeDate: "2026-12-01", TotalOI: 10000000, OIChangePct: 1.00}, // baseline T-3
+	}
+	sum := ComputeFutures3DOISummary(pts)
+	if sum.CumOIChange3D != 1500000 {
+		t.Fatalf("expected CumOIChange3D 1500000, got %d", sum.CumOIChange3D)
+	}
+	if sum.CumOIChange3DPct != 15.0 {
+		t.Fatalf("expected CumOIChange3DPct 15.0, got %.2f", sum.CumOIChange3DPct)
+	}
+
+	// Case 2: Fewer than 4 days fallback
+	ptsShort := []FuturesOIDayPoint{
+		{TradeDate: "2026-12-04", TotalOI: 10500000, OIChangePct: 5.0},
+		{TradeDate: "2026-12-03", TotalOI: 10000000, OIChangePct: 2.0},
+	}
+	sumShort := ComputeFutures3DOISummary(ptsShort)
+	if sumShort.CumOIChange3D != 500000 || sumShort.CumOIChange3DPct != 7.0 {
+		t.Fatalf("unexpected short fallback: %+v", sumShort)
+	}
+
+	// Case 3: Empty slice
+	if sumEmpty := ComputeFutures3DOISummary(nil); sumEmpty.CumOIChange3D != 0 || sumEmpty.CumOIChange3DPct != 0 {
+		t.Fatalf("expected zero summary on empty slice, got %+v", sumEmpty)
+	}
+}

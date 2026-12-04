@@ -10631,7 +10631,7 @@
                                             <button class="btn btn-secondary" id="ifp-playbook-btn-futures-buildup"
                                                 style="padding: 0.25rem 0.65rem; font-size: 0.75rem; font-weight: 700;"
                                                 onclick="toggleIFPPlaybook('futures-buildup')"><i
-                                                    class="fas fa-book-open"></i> Trade Decision Playbook</button>
+                                                    class="fas fa-book-open"></i> Hide Playbook</button>
                                             <button class="btn btn-primary"
                                                 style="padding: 0.25rem 0.65rem; font-size: 0.75rem; font-weight: 700;"
                                                 onclick="fetchIFPFuturesBuildup()">🔄 Refresh Buildup</button>
@@ -10672,7 +10672,7 @@
                                     </div>
 
                                     <!-- ℹ️ Futures Buildup Strategy & Trade Decision Playbook Card -->
-                                    <div id="ifp-playbook-futures-buildup" class="ifp-playbook">
+                                    <div id="ifp-playbook-futures-buildup" class="ifp-playbook" style="display: block;">
                                         <div
                                             style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.85rem; border-bottom: 1px solid var(--border-color); padding-bottom: 0.6rem; flex-wrap: wrap; gap: 0.5rem;">
                                             <div style="display: flex; align-items: center; gap: 0.5rem;">
@@ -10839,6 +10839,9 @@
                                                             onclick="setFBSort('oi_change_pct')">OI Change % <span
                                                                 id="th-fb-sort-oi_change_pct">↕</span></th>
                                                         <th style="padding: 8px 6px; text-align: right; cursor: pointer; user-select: none;"
+                                                            onclick="setFBSort('cum_oi_change_3d_pct')" title="Cumulative OI Change over last 3 trading days (click cell for 7-day history)">3D Cum OI Chg <span
+                                                                id="th-fb-sort-cum_oi_change_3d_pct">↕</span></th>
+                                                        <th style="padding: 8px 6px; text-align: right; cursor: pointer; user-select: none;"
                                                             onclick="setFBSort('price_change_pct')">Price Change % <span
                                                                 id="th-fb-sort-price_change_pct">▼</span></th>
                                                         <th style="padding: 8px 6px; text-align: center; cursor: pointer; user-select: none;"
@@ -10851,7 +10854,7 @@
                                                 </thead>
                                                 <tbody id="ifp-fb-table-body">
                                                     <tr>
-                                                        <td colspan="9"
+                                                        <td colspan="10"
                                                             style="text-align:center; padding:2rem; color:var(--text-muted);">
                                                             No futures buildup records available yet today.</td>
                                                     </tr>
@@ -17778,7 +17781,7 @@
         }
 
         function updateFBSortHeaderIcons() {
-            const fields = ['symbol', 'spot_price', 'futures_price', 'basis_pct', 'total_oi', 'oi_change_pct', 'price_change_pct', 'buildup_type'];
+            const fields = ['symbol', 'spot_price', 'futures_price', 'basis_pct', 'total_oi', 'oi_change_pct', 'cum_oi_change_3d_pct', 'price_change_pct', 'buildup_type'];
             fields.forEach(f => {
                 const el = document.getElementById(`th-fb-sort-${f}`);
                 if (el) {
@@ -17866,7 +17869,7 @@
             } catch (err) {
                 console.error("Futures buildup fetch error:", err);
                 if (tableBody) {
-                    tableBody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:1.5rem; color:var(--color-down);">Error loading futures buildup: ${err.message}</td></tr>`;
+                    tableBody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:1.5rem; color:var(--color-down);">Error loading futures buildup: ${err.message}</td></tr>`;
                 }
             }
         }
@@ -17901,7 +17904,7 @@
                 const emptyMsg = (ifpFuturesBuildupCache.length === 0 && dateInputVal)
                     ? `No futures buildup records found for ${dateInputVal}. Please select another date.`
                     : `No futures buildup records matching current filter.`;
-                tableBody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:2.5rem; color:var(--text-muted);"><i class="fas fa-calendar-xmark" style="font-size:1.5rem; display:block; margin-bottom:0.5rem; color:#f97316;"></i>${emptyMsg}</td></tr>`;
+                tableBody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:2.5rem; color:var(--text-muted);"><i class="fas fa-calendar-xmark" style="font-size:1.5rem; display:block; margin-bottom:0.5rem; color:#f97316;"></i>${emptyMsg}</td></tr>`;
                 return;
             }
 
@@ -17942,6 +17945,12 @@
                     ? `<span style="color:#059669; font-weight:800;">+${r.basis_pct.toFixed(2)}% <span style="font-size:0.62rem; padding:1px 4px; border-radius:3px; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3);">PREM</span></span>`
                     : `<span style="color:#dc2626; font-weight:800;">${r.basis_pct.toFixed(2)}% <span style="font-size:0.62rem; padding:1px 4px; border-radius:3px; background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.3);">DISC</span></span>`;
 
+                const cum3dPct = Number(r.cum_oi_change_3d_pct || 0);
+                const cum3dShares = Number(r.cum_oi_change_3d || 0);
+                const cum3dColor = cum3dPct >= 0 ? '#059669' : '#dc2626';
+                const cum3dSign = cum3dPct >= 0 ? '+' : '';
+                const cum3dSharesFmt = (cum3dShares >= 0 ? '+' : '-') + (Math.abs(cum3dShares) >= 100000 ? (Math.abs(cum3dShares) / 100000).toFixed(2) + 'L' : Math.abs(cum3dShares).toLocaleString('en-IN'));
+
                 return `
                     <tr style="border-bottom: 1px solid var(--border-color); transition: background 0.15s;" onmouseover="this.style.background='var(--table-row-hover)'" onmouseout="this.style.background='transparent'">
                         <td style="padding: 8px 6px;">
@@ -17956,12 +17965,112 @@
                         <td style="padding: 8px 6px; text-align: right; font-family: var(--font-mono); font-weight: 700;">${basisFormatted}</td>
                         <td style="padding: 8px 6px; text-align: right; font-family: var(--font-mono); color: var(--text-secondary); font-weight: 600;">${r.total_oi.toLocaleString('en-IN')}</td>
                         <td style="padding: 8px 6px; text-align: right; font-family: var(--font-mono); font-weight: 700; color: ${r.oi_change_pct >= 0 ? '#059669' : '#dc2626'};">${r.oi_change_pct >= 0 ? '+' : ''}${r.oi_change_pct.toFixed(2)}%</td>
+                        <td style="padding: 8px 6px; text-align: right; font-family: var(--font-mono);">
+                            <button onclick="openFuturesOIHistoryModal('${r.symbol}')" title="Click to view last 7 trading days OI change" style="background:rgba(148,163,184,0.08); border:1px solid rgba(148,163,184,0.22); border-radius:5px; padding:3px 7px; cursor:pointer; text-align:right; color:${cum3dColor}; font-family:var(--font-mono); font-weight:800; font-size:0.74rem; line-height:1.25;">
+                                <div>${cum3dSign}${cum3dPct.toFixed(2)}%</div>
+                                <div style="font-size:0.62rem; font-weight:600; opacity:0.85;">${cum3dSharesFmt}</div>
+                            </button>
+                        </td>
                         <td style="padding: 8px 6px; text-align: right; font-family: var(--font-mono); font-weight: 700; color: ${r.price_change_pct >= 0 ? '#059669' : '#dc2626'};">${r.price_change_pct >= 0 ? '+' : ''}${r.price_change_pct.toFixed(2)}%</td>
                         <td style="padding: 8px 6px; text-align: center;">${buildupBadge}</td>
                         <td style="padding: 8px 6px; text-align: center;">${actionDecision}</td>
                     </tr>
                 `;
             }).join('');
+        }
+
+        async function openFuturesOIHistoryModal(symbol) {
+            if (!symbol) return;
+            let modal = document.getElementById('ifp-fb-oi-history-modal');
+            if (!modal) {
+                modal = document.createElement('div');
+                modal.id = 'ifp-fb-oi-history-modal';
+                modal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.68); z-index:21000; display:flex; align-items:center; justify-content:center; padding:1rem;';
+                modal.onclick = (e) => { if (e.target === modal) modal.style.display = 'none'; };
+                modal.innerHTML = `
+                    <div style="background:var(--bg-surface, #0f172a); border:1px solid var(--border-color, #334155); border-radius:10px; max-width:780px; width:100%; max-height:85vh; overflow:auto; padding:1.1rem 1.25rem; box-shadow:0 20px 45px rgba(0,0,0,0.45);">
+                        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border-color, #334155); padding-bottom:0.6rem; margin-bottom:0.85rem;">
+                            <div>
+                                <div id="ifp-fb-hist-title" style="font-size:1rem; font-weight:800; color:var(--text-primary);">Futures OI 7-Day Breakdown</div>
+                                <div style="font-size:0.72rem; color:var(--text-muted);">Last 7 trading days daily OI change (latest 5 trading days highlighted)</div>
+                            </div>
+                            <button onclick="document.getElementById('ifp-fb-oi-history-modal').style.display='none'" style="background:transparent; border:1px solid var(--border-color); color:var(--text-primary); border-radius:6px; padding:4px 10px; cursor:pointer; font-weight:700;">✕</button>
+                        </div>
+                        <div id="ifp-fb-hist-summary" style="display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:0.6rem; margin-bottom:0.85rem;"></div>
+                        <div id="ifp-fb-hist-body" style="overflow-x:auto;"></div>
+                    </div>
+                `;
+                document.body.appendChild(modal);
+            }
+            modal.style.display = 'flex';
+            document.getElementById('ifp-fb-hist-title').innerText = `${symbol} — 7-Day Futures OI Change`;
+            document.getElementById('ifp-fb-hist-summary').innerHTML = '';
+            document.getElementById('ifp-fb-hist-body').innerHTML = '<div style="padding:1.5rem; text-align:center; color:var(--text-muted);">Loading 7-day OI history...</div>';
+
+            try {
+                const dateVal = document.getElementById('ifp-fb-date-input')?.value || '';
+                const url = `/api/ifp/futures-buildup/history?symbol=${encodeURIComponent(symbol)}&days=7${dateVal ? '&date=' + encodeURIComponent(dateVal) : ''}`;
+                const res = await fetch(url, { cache: 'no-store' });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                const hist = data.history || [];
+
+                const fmtCard = (label, delta, pct) => {
+                    const col = pct >= 0 ? '#059669' : '#dc2626';
+                    const sign = pct >= 0 ? '+' : '';
+                    const shSign = delta >= 0 ? '+' : '-';
+                    const shFmt = shSign + Math.abs(delta || 0).toLocaleString('en-IN');
+                    return `<div style="background:rgba(148,163,184,0.08); border:1px solid var(--border-color); border-radius:6px; padding:0.5rem 0.7rem;">
+                        <div style="font-size:0.68rem; color:var(--text-muted); font-weight:700;">${label}</div>
+                        <div style="font-size:0.95rem; font-weight:800; color:${col}; font-family:var(--font-mono);">${sign}${Number(pct || 0).toFixed(2)}%</div>
+                        <div style="font-size:0.68rem; color:var(--text-secondary); font-family:var(--font-mono);">${shFmt} shares</div>
+                    </div>`;
+                };
+                document.getElementById('ifp-fb-hist-summary').innerHTML =
+                    fmtCard('3D Cumulative OI', data.cum_3d, data.cum_3d_pct) +
+                    fmtCard('5D Cumulative OI', data.cum_5d, data.cum_5d_pct) +
+                    fmtCard('7D Cumulative OI', data.cum_7d, data.cum_7d_pct);
+
+                if (hist.length === 0) {
+                    document.getElementById('ifp-fb-hist-body').innerHTML = '<div style="padding:1.5rem; text-align:center; color:var(--text-muted);">No historical futures OI snapshots found.</div>';
+                    return;
+                }
+
+                const rowsHtml = hist.map((pt, idx) => {
+                    const isLast5 = idx < 5;
+                    const oiCol = pt.oi_change_pct >= 0 ? '#059669' : '#dc2626';
+                    const pxCol = pt.price_change_pct >= 0 ? '#059669' : '#dc2626';
+                    const dSign = pt.daily_oi_change >= 0 ? '+' : '-';
+                    return `<tr style="border-bottom:1px solid var(--border-color); ${isLast5 ? 'background:rgba(56,189,248,0.05);' : ''}">
+                        <td style="padding:7px 8px; font-family:var(--font-mono); font-weight:700;">${pt.trade_date} ${isLast5 ? '<span style="font-size:0.58rem; padding:1px 4px; border-radius:3px; background:rgba(56,189,248,0.16); color:#38bdf8; margin-left:4px;">5D</span>' : ''}</td>
+                        <td style="padding:7px 8px; text-align:right; font-family:var(--font-mono);">₹${Number(pt.futures_price || 0).toFixed(2)}</td>
+                        <td style="padding:7px 8px; text-align:right; font-family:var(--font-mono); font-weight:700; color:${pxCol};">${pt.price_change_pct >= 0 ? '+' : ''}${Number(pt.price_change_pct || 0).toFixed(2)}%</td>
+                        <td style="padding:7px 8px; text-align:right; font-family:var(--font-mono);">${Number(pt.total_oi || 0).toLocaleString('en-IN')}</td>
+                        <td style="padding:7px 8px; text-align:right; font-family:var(--font-mono); font-weight:700; color:${oiCol};">${dSign}${Math.abs(pt.daily_oi_change || 0).toLocaleString('en-IN')}</td>
+                        <td style="padding:7px 8px; text-align:right; font-family:var(--font-mono); font-weight:800; color:${oiCol};">${pt.oi_change_pct >= 0 ? '+' : ''}${Number(pt.oi_change_pct || 0).toFixed(2)}%</td>
+                        <td style="padding:7px 8px; text-align:center; font-size:0.68rem; font-weight:700;">${(pt.buildup_type || 'NEUTRAL').replace(/_/g, ' ')}</td>
+                    </tr>`;
+                }).join('');
+
+                document.getElementById('ifp-fb-hist-body').innerHTML = `
+                    <table style="width:100%; border-collapse:collapse; font-size:0.74rem;">
+                        <thead>
+                            <tr style="border-bottom:1px solid var(--border-color); color:var(--text-muted); text-transform:uppercase; font-size:0.66rem;">
+                                <th style="padding:6px 8px; text-align:left;">Date</th>
+                                <th style="padding:6px 8px; text-align:right;">Fut Price</th>
+                                <th style="padding:6px 8px; text-align:right;">Price %</th>
+                                <th style="padding:6px 8px; text-align:right;">Total OI</th>
+                                <th style="padding:6px 8px; text-align:right;">Daily OI Chg</th>
+                                <th style="padding:6px 8px; text-align:right;">Daily OI %</th>
+                                <th style="padding:6px 8px; text-align:center;">Buildup</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rowsHtml}</tbody>
+                    </table>
+                `;
+            } catch (err) {
+                document.getElementById('ifp-fb-hist-body').innerHTML = `<div style="padding:1.25rem; text-align:center; color:#dc2626;">Failed to load history: ${err.message}</div>`;
+            }
         }
 
         // --- SUB-TAB 5: IFP SETTINGS ---
@@ -28016,82 +28125,88 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                 const newDanger = [];
                 const newWarning = [];
 
-                // Process High-Impact News & Critical Breakdowns / Traps
+                // Process High-Impact Directional News only (exclude NEUTRAL & low-impact filler)
                 if (!ScannerNotificationState.dangerClosed) {
                     scanRecords.forEach(s => {
                         const sym = s.symbol || s.Symbol;
-                        const news = s.news_summary || s.NewsSummary;
-                        const sentiment = s.news_sentiment || s.NewsSentiment;
+                        const rawNews = (s.news_summary || s.NewsSummary || '').trim();
+                        const sentiment = (s.news_sentiment || s.NewsSentiment || '').toUpperCase().trim();
+                        const isDirectional = sentiment && sentiment !== 'NEUTRAL' &&
+                            (sentiment === 'POSITIVE' || sentiment === 'BULLISH' || sentiment === 'STRONG_BULLISH' ||
+                             sentiment === 'NEGATIVE' || sentiment === 'BEARISH' || sentiment === 'STRONG_BEARISH');
+                        const lowerNews = rawNews.toLowerCase();
+                        const isFiller = !rawNews || lowerNews.includes('no major news') || lowerNews.includes('no significant news') || lowerNews === 'neutral';
 
-                        if (news && news.trim() !== '') {
-                            const isBear = sentiment === 'STRONG_BEARISH' || sentiment === 'NEGATIVE';
+                        if (isDirectional && !isFiller) {
+                            const crispNews = rawNews.length > 110 ? rawNews.slice(0, 107).trimEnd() + '...' : rawNews;
+                            const isBear = sentiment === 'STRONG_BEARISH' || sentiment === 'BEARISH' || sentiment === 'NEGATIVE';
                             newDanger.push({
                                 id: 'news_' + sym,
                                 tier: 'danger',
                                 icon: isBear ? '⚠️' : '🚨',
-                                badge: isBear ? 'HIGH IMPACT NEWS' : 'CATALYST ALERT',
+                                badge: isBear ? 'BEARISH NEWS' : 'BULLISH NEWS',
                                 symbol: sym,
-                                headline: `${news} (${sentiment || 'POSITIVE'})`,
-                                fullText: `${sym}: ${news}`
+                                headline: `${crispNews} (${sentiment})`,
+                                fullText: `${sym}: ${crispNews}`
                             });
                         }
                     });
                 }
 
-                // Process Live Volume Surges
+                // Process Actual Volume Spikes only (actual mult >= 2.0, sorted descending)
                 if (!ScannerNotificationState.warningClosed) {
-                    volRecords.forEach(r => {
+                    const actualSpikes = volRecords
+                        .filter(r => (r.multiplier || 0) >= 2.0)
+                        .sort((a, b) => (b.multiplier || 0) - (a.multiplier || 0));
+
+                    actualSpikes.forEach(r => {
                         const sym = r.symbol;
                         const mult = r.multiplier || 0;
-                        const projMult = r.projected_multiplier || mult;
                         const pct = r.pct_change || 0;
                         const ltp = r.ltp || 0;
-                        const quad = (r.quadrant || 'ACCUMULATION_BREAKOUT').replace(/_/g, ' ');
+                        const quad = (r.quadrant || 'BREAKOUT').replace(/_/g, ' ');
+                        const id = 'live_vol_' + sym;
 
-                        if (mult >= 2.0 || projMult >= 2.5) {
-                            const id = 'live_vol_' + sym;
-                            if (r.quadrant === 'EXHAUSTION_TRAP' || pct <= -2.5) {
-                                if (!ScannerNotificationState.dangerClosed) {
-                                    newDanger.push({
-                                        id: id,
-                                        tier: 'danger',
-                                        icon: '⚠️',
-                                        badge: 'INSTITUTIONAL TRAP',
-                                        symbol: sym,
-                                        headline: `Volume ${mult.toFixed(1)}x with price moving ${pct.toFixed(1)}% (${quad}) • LTP ₹${ltp.toFixed(2)}`,
-                                        fullText: `${sym}: ${quad}`
-                                    });
-                                }
-                            } else {
-                                newWarning.push({
+                        if (r.quadrant === 'EXHAUSTION_TRAP' || pct <= -2.5) {
+                            if (!ScannerNotificationState.dangerClosed) {
+                                newDanger.push({
                                     id: id,
-                                    tier: 'warning',
-                                    icon: '🔥',
-                                    badge: '20D VOL SURGE',
+                                    tier: 'danger',
+                                    icon: '⚠️',
+                                    badge: 'VOL TRAP',
                                     symbol: sym,
-                                    headline: `Volume ${mult.toFixed(1)}x 20D Avg (Proj EOD: ${projMult.toFixed(1)}x) • ${quad} • LTP ₹${ltp.toFixed(2)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%)`,
-                                    fullText: `${sym}: 20D Volume Surge ${mult.toFixed(2)}x`
+                                    headline: `${mult.toFixed(1)}x 20D Vol • ${pct.toFixed(2)}% • ₹${ltp.toFixed(2)} (${quad})`,
+                                    fullText: `${sym}: ${mult.toFixed(1)}x Vol (${quad})`
                                 });
                             }
+                        } else {
+                            newWarning.push({
+                                id: id,
+                                tier: 'warning',
+                                icon: '🔥',
+                                badge: 'VOL SPIKE',
+                                symbol: sym,
+                                headline: `${mult.toFixed(1)}x 20D Vol • ${pct >= 0 ? '+' : ''}${pct.toFixed(2)}% • ₹${ltp.toFixed(2)}`,
+                                fullText: `${sym}: ${mult.toFixed(2)}x 20D Vol`
+                            });
                         }
                     });
 
-                    // Add daily scanner volume surges if not already present
+                    // Daily scanner fallback only for actual >= 2.0x spikes with non-neutral action
                     scanRecords.forEach(s => {
                         const sym = s.symbol || s.Symbol;
                         const volMult = s.volume_multiplier || s.VolumeMultiplier || 0;
-                        const action = s.trade_action || s.TradeAction;
-                        const quadrant = s.positional_zone || s.PositionalZone || '';
+                        const action = (s.trade_action || s.TradeAction || '').toUpperCase();
 
-                        if (volMult >= 2.0 && !volRecords.some(r => r.symbol === sym)) {
+                        if (volMult >= 2.0 && action && action !== 'NEUTRAL' && !volRecords.some(r => r.symbol === sym)) {
                             newWarning.push({
                                 id: 'vol_' + sym,
                                 tier: 'warning',
                                 icon: '📊',
-                                badge: '20D VOL SURGE',
+                                badge: 'VOL SPIKE',
                                 symbol: sym,
-                                headline: `Volume is ${volMult.toFixed(1)}x 20-Day Avg • Action: ${action || 'BUY'} • Zone: ${quadrant || 'BREAKOUT'}`,
-                                fullText: `${sym} Volume Multiplier: ${volMult.toFixed(2)}x`
+                                headline: `${volMult.toFixed(1)}x 20D Vol • ${action}`,
+                                fullText: `${sym}: ${volMult.toFixed(2)}x Vol`
                             });
                         }
                     });

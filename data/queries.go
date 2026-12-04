@@ -3567,18 +3567,38 @@ type FOSummaryScore struct {
 
 // FuturesBuildupRecord represents cumulative futures open interest and basis metrics
 type FuturesBuildupRecord struct {
-	Symbol         string    `json:"symbol"`
-	ContractSymbol string    `json:"contract_symbol,omitempty"`
-	Segment        string    `json:"segment,omitempty"`
-	SpotPrice      float64   `json:"spot_price"`
-	FuturesPrice   float64   `json:"futures_price"`
-	BasisPct       float64   `json:"basis_pct"`
-	TotalOI        int64     `json:"total_oi"`
-	OIChangePct    float64   `json:"oi_change_pct"`
-	PriceChangePct float64   `json:"price_change_pct"`
-	BuildupType    string    `json:"buildup_type"`
-	ScanDate       string    `json:"scan_date,omitempty"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	Symbol           string    `json:"symbol"`
+	ContractSymbol   string    `json:"contract_symbol,omitempty"`
+	Segment          string    `json:"segment,omitempty"`
+	SpotPrice        float64   `json:"spot_price"`
+	FuturesPrice     float64   `json:"futures_price"`
+	BasisPct         float64   `json:"basis_pct"`
+	TotalOI          int64     `json:"total_oi"`
+	OIChangePct      float64   `json:"oi_change_pct"`
+	CumOIChange3D    int64     `json:"cum_oi_change_3d"`
+	CumOIChange3DPct float64   `json:"cum_oi_change_3d_pct"`
+	PriceChangePct   float64   `json:"price_change_pct"`
+	BuildupType      string    `json:"buildup_type"`
+	ScanDate         string    `json:"scan_date,omitempty"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
+
+// FuturesOIDayPoint represents one trading day's futures OI snapshot and daily delta.
+type FuturesOIDayPoint struct {
+	TradeDate      string  `json:"trade_date"`
+	FuturesPrice   float64 `json:"futures_price"`
+	PriceChangePct float64 `json:"price_change_pct"`
+	TotalOI        int64   `json:"total_oi"`
+	DailyOIChange  int64   `json:"daily_oi_change"`
+	OIChangePct    float64 `json:"oi_change_pct"`
+	CumOIChange    int64   `json:"cum_oi_change"`
+	BuildupType    string  `json:"buildup_type"`
+}
+
+// Futures3DOISummary holds 3-trading-day cumulative OI change in shares and percentage.
+type Futures3DOISummary struct {
+	CumOIChange3D    int64
+	CumOIChange3DPct float64
 }
 
 // SaveVolumeBaselines bulk-inserts or updates daily volume baselines
@@ -4454,6 +4474,143 @@ func (d *Database) GetPreviousTradingDayFuturesOI(ctx context.Context, beforeDat
 		if scanErr := rows.Scan(&sym, &oi); scanErr == nil && sym != "" && oi > 0 {
 			out[sym] = oi
 		}
+	}
+	return out, nil
+}
+
+// ComputeFutures3DOISummary computes 3-trading-day cumulative OI change from newest-first day points (T, T-1, T-2, T-3).
+func ComputeFutures3DOISummary(pointsDesc []FuturesOIDayPoint) Futures3DOISummary {
+	if len(pointsDesc) == 0 {
+		return Futures3DOISummary{}
+	}
+	if len(pointsDesc) >= 4 && pointsDesc[3].TotalOI > 0 {
+		delta := pointsDesc[0].TotalOI - pointsDesc[3].TotalOI
+		pct := math.Round((float64(delta)/float64(pointsDesc[3].TotalOI))*10000.0) / 100.0
+		return Futures3DOISummary{
+			CumOIChange3D:    delta,
+			CumOIChange3DPct: pct,
+		}
+	}
+	limit := 3
+	if len(pointsDesc) < limit {
+		limit = len(pointsDesc)
+	}
+	var pctSum float64
+	for i := 0; i < limit; i++ {
+		pctSum += pointsDesc[i].OIChangePct
+	}
+	var delta int64
+	if len(pointsDesc) >= 2 && pointsDesc[len(pointsDesc)-1].TotalOI > 0 {
+		delta = pointsDesc[0].TotalOI - pointsDesc[len(pointsDesc)-1].TotalOI
+	}
+	return Futures3DOISummary{
+		CumOIChange3D:    delta,
+		CumOIChange3DPct: math.Round(pctSum*100.0) / 100.0,
+	}
+}
+
+// GetFutures3DayCumulativeOI returns 3-trading-day cumulative OI change per symbol up to targetDate (YYYY-MM-DD).
+func (d *Database) GetFutures3DayCumulativeOI(ctx context.Context, targetDate string) (map[string]Futures3DOISummary, error) {
+	out := make(map[string]Futures3DOISummary)
+	if d == nil || d.conn == nil {
+		return out, nil
+	}
+	if strings.TrimSpace(targetDate) == "" {
+		targetDate = NowIST().Format("2006-01-02")
+	}
+
+	rows, err := d.conn.QueryContext(ctx, `
+		WITH ranked AS (
+			SELECT symbol, trade_date::text AS dt, total_oi, oi_change_pct,
+			       ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_date DESC) AS rn
+			FROM futures_buildup_snapshots
+			WHERE trade_date <= $1::date
+			  AND EXTRACT(ISODOW FROM trade_date) BETWEEN 1 AND 5
+			  AND total_oi > 0
+		)
+		SELECT symbol, dt, total_oi, oi_change_pct
+		FROM ranked
+		WHERE rn <= 4
+		ORDER BY symbol, rn ASC
+	`, targetDate)
+	if err != nil {
+		return out, fmt.Errorf("failed to query 3-day cumulative futures OI: %w", err)
+	}
+	defer rows.Close()
+
+	grouped := make(map[string][]FuturesOIDayPoint)
+	for rows.Next() {
+		var sym string
+		var pt FuturesOIDayPoint
+		if scanErr := rows.Scan(&sym, &pt.TradeDate, &pt.TotalOI, &pt.OIChangePct); scanErr == nil && sym != "" {
+			grouped[sym] = append(grouped[sym], pt)
+		}
+	}
+	for sym, pts := range grouped {
+		out[sym] = ComputeFutures3DOISummary(pts)
+	}
+	return out, nil
+}
+
+// GetFuturesOIDailyHistory returns the last `days` trading days (newest-first) of daily OI change for a symbol.
+func (d *Database) GetFuturesOIDailyHistory(ctx context.Context, symbol, targetDate string, days int) ([]FuturesOIDayPoint, error) {
+	if d == nil || d.conn == nil || strings.TrimSpace(symbol) == "" {
+		return nil, nil
+	}
+	if days <= 0 || days > 30 {
+		days = 7
+	}
+	if strings.TrimSpace(targetDate) == "" {
+		targetDate = NowIST().Format("2006-01-02")
+	}
+	sym := strings.ToUpper(strings.TrimSpace(symbol))
+
+	rows, err := d.conn.QueryContext(ctx, `
+		SELECT trade_date::text, futures_price, price_change_pct, total_oi, oi_change_pct, buildup_type
+		FROM futures_buildup_snapshots
+		WHERE symbol = $1
+		  AND trade_date <= $2::date
+		  AND EXTRACT(ISODOW FROM trade_date) BETWEEN 1 AND 5
+		  AND total_oi > 0
+		ORDER BY trade_date DESC
+		LIMIT $3
+	`, sym, targetDate, days+1)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query futures OI daily history for %s: %w", sym, err)
+	}
+	defer rows.Close()
+
+	var raw []FuturesOIDayPoint
+	for rows.Next() {
+		var pt FuturesOIDayPoint
+		if scanErr := rows.Scan(&pt.TradeDate, &pt.FuturesPrice, &pt.PriceChangePct, &pt.TotalOI, &pt.OIChangePct, &pt.BuildupType); scanErr == nil {
+			raw = append(raw, pt)
+		}
+	}
+	if len(raw) == 0 {
+		return nil, nil
+	}
+
+	limit := len(raw)
+	if limit > days {
+		limit = days
+	}
+	out := make([]FuturesOIDayPoint, 0, limit)
+	for i := 0; i < limit; i++ {
+		pt := raw[i]
+		if i+1 < len(raw) && raw[i+1].TotalOI > 0 {
+			pt.DailyOIChange = pt.TotalOI - raw[i+1].TotalOI
+		}
+		if len(raw) > 0 {
+			baseIdx := limit
+			if baseIdx >= len(raw) {
+				baseIdx = len(raw) - 1
+			}
+			if raw[baseIdx].TotalOI > 0 {
+				pt.CumOIChange = pt.TotalOI - raw[baseIdx].TotalOI
+			}
+		}
+		out = append(out, pt)
 	}
 	return out, nil
 }

@@ -285,6 +285,103 @@ func (s *HistoricalSeeder) SeedUniverseDailyCandles(ctx context.Context) error {
 	return nil
 }
 
+// FOCandleVerifySummary summarizes a post-market or on-demand F&O candle verification & repair run.
+type FOCandleVerifySummary struct {
+	TotalStocks     int   `json:"total_stocks"`
+	DailyUpdated    int   `json:"daily_updated"`
+	IntradayUpdated int   `json:"intraday_updated"`
+	Errors          int   `json:"errors"`
+	DurationMs      int64 `json:"duration_ms"`
+}
+
+// VerifyAndRepairFOCandles fetches authoritative Zerodha historical daily and 5m candles
+// for all F&O stocks and upserts them into PostgreSQL, repairing any post-market LTP drift or gaps.
+func (s *HistoricalSeeder) VerifyAndRepairFOCandles(ctx context.Context, daysBack int) (FOCandleVerifySummary, error) {
+	start := time.Now()
+	summary := FOCandleVerifySummary{}
+	if s.secMaster == nil || s.brokerClient == nil || s.db == nil {
+		return summary, fmt.Errorf("seeder dependencies not initialized")
+	}
+	if daysBack <= 0 {
+		daysBack = 14
+	}
+
+	foMap, err := s.secMaster.GetFOStocks(ctx)
+	if err != nil || len(foMap) == 0 {
+		return summary, fmt.Errorf("failed to fetch F&O stock universe: %w", err)
+	}
+	summary.TotalStocks = len(foMap)
+
+	nowIST := NowIST()
+	fromDaily := nowIST.AddDate(0, 0, -daysBack)
+	intradayDays := daysBack
+	if intradayDays > 5 {
+		intradayDays = 5
+	}
+	from5m := nowIST.AddDate(0, 0, -intradayDays)
+
+	s.logger.Info("[POST_MARKET_VERIFY] Verifying & updating official F&O stock candles...",
+		zap.Int("total_stocks", len(foMap)),
+		zap.Int("days_back", daysBack),
+	)
+
+	for symbol, token := range foMap {
+		select {
+		case <-ctx.Done():
+			summary.DurationMs = time.Since(start).Milliseconds()
+			return summary, ctx.Err()
+		default:
+		}
+
+		time.Sleep(340 * time.Millisecond)
+		histDaily, dErr := s.brokerClient.GetHistoricalData(int(token), "day", fromDaily, nowIST, false, false)
+		if dErr != nil {
+			summary.Errors++
+			s.logger.Warn("[POST_MARKET_VERIFY] Failed daily candle fetch", zap.String("symbol", symbol), zap.Error(dErr))
+		} else if len(histDaily) > 0 {
+			var fetched []Candle
+			for _, h := range histDaily {
+				fetched = append(fetched, Candle{
+					Token:  token,
+					Time:   NormalizeToIST(h.Date),
+					Open:   h.Open,
+					High:   h.High,
+					Low:    h.Low,
+					Close:  h.Close,
+					Volume: h.Volume,
+				})
+			}
+			if uErr := s.db.UpsertDailyCandles(ctx, fetched); uErr == nil {
+				summary.DailyUpdated++
+			} else {
+				summary.Errors++
+			}
+		}
+
+		time.Sleep(340 * time.Millisecond)
+		c5m, err5m := s.brokerClient.GetHistoricalData(int(token), "5minute", from5m, nowIST, false, false)
+		if err5m == nil && len(c5m) > 0 {
+			if sErr := s.db.SaveHistoricalCandles(ctx, token, c5m, "candles_5m"); sErr == nil {
+				summary.IntradayUpdated++
+			}
+		}
+	}
+
+	if _, err := s.db.RefreshVolumeBaselinesFromDailyCandles(ctx); err != nil {
+		s.logger.Warn("[POST_MARKET_VERIFY] Failed to refresh volume baselines", zap.Error(err))
+	}
+
+	summary.DurationMs = time.Since(start).Milliseconds()
+	s.logger.Info("[POST_MARKET_VERIFY] F&O stock candle verification completed",
+		zap.Int("total_stocks", summary.TotalStocks),
+		zap.Int("daily_updated", summary.DailyUpdated),
+		zap.Int("intraday_updated", summary.IntradayUpdated),
+		zap.Int("errors", summary.Errors),
+		zap.Int64("duration_ms", summary.DurationMs),
+	)
+	return summary, nil
+}
+
 func (s *HistoricalSeeder) updateStage(stage string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

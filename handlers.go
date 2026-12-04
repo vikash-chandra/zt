@@ -5076,6 +5076,34 @@ func (tb *TradingBot) handleSeederRun(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleSeederVerifyFOCandles handles POST /api/seeder/verify-fo-candles?days=30 to verify & repair all F&O stock candles
+func (tb *TradingBot) handleSeederVerifyFOCandles(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	if tb.seeder == nil {
+		http.Error(w, `{"error":"seeder not initialized"}`, http.StatusBadRequest)
+		return
+	}
+	days, _ := strconv.Atoi(r.URL.Query().Get("days"))
+	if days <= 0 || days > 365 {
+		days = 30
+	}
+	go func(d int) {
+		_, _ = tb.seeder.VerifyAndRepairFOCandles(tb.ctx, d)
+	}(days)
+
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"status":  "STARTED",
+		"days":    days,
+		"message": fmt.Sprintf("F&O stock candle verification & repair started in background (last %d days).", days),
+	})
+}
+
 func formatSelectorBadge(name string) string {
 	norm := selection.NormalizeSelectorName(name)
 	switch norm {
@@ -5856,6 +5884,27 @@ func (tb *TradingBot) handleIFPFuturesBuildup(w http.ResponseWriter, r *http.Req
 		}
 	}
 
+	effDate := strings.TrimSpace(dateParam)
+	if effDate == "" {
+		effDate = todayISTStr
+		for _, rec := range records {
+			if rec.ScanDate != "" {
+				effDate = rec.ScanDate
+				break
+			}
+		}
+	}
+	if tb.db != nil && len(records) > 0 {
+		if cumMap, cErr := tb.db.GetFutures3DayCumulativeOI(r.Context(), effDate); cErr == nil && len(cumMap) > 0 {
+			for i := range records {
+				if sum, ok := cumMap[records[i].Symbol]; ok {
+					records[i].CumOIChange3D = sum.CumOIChange3D
+					records[i].CumOIChange3DPct = sum.CumOIChange3DPct
+				}
+			}
+		}
+	}
+
 	counts := map[string]int{
 		"LONG_BUILDUP":   0,
 		"SHORT_BUILDUP":  0,
@@ -5879,6 +5928,69 @@ func (tb *TradingBot) handleIFPFuturesBuildup(w http.ResponseWriter, r *http.Req
 		"data_source":       dataSource,
 		"last_zerodha_data": tb.GetLastZerodhaTimestamps(r.Context()),
 		"timestamp":         time.Now().In(data.ISTLocation).Format(time.RFC3339),
+	})
+}
+
+// handleIFPFuturesBuildupHistory serves GET /api/ifp/futures-buildup/history?symbol=CIPLA&date=YYYY-MM-DD&days=7
+func (tb *TradingBot) handleIFPFuturesBuildupHistory(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	sym := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("symbol")))
+	dateParam := strings.TrimSpace(r.URL.Query().Get("date"))
+	days, _ := strconv.Atoi(r.URL.Query().Get("days"))
+	if days <= 0 || days > 30 {
+		days = 7
+	}
+	if sym == "" || tb.db == nil {
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"symbol":  sym,
+			"history": []data.FuturesOIDayPoint{},
+		})
+		return
+	}
+
+	hist, err := tb.db.GetFuturesOIDailyHistory(r.Context(), sym, dateParam, days)
+	if err != nil {
+		tb.logger.Warn("Failed to load futures OI daily history", map[string]interface{}{"symbol": sym, "error": err.Error()})
+		hist = []data.FuturesOIDayPoint{}
+	}
+
+	sumWindow := func(n int) (int64, float64) {
+		if len(hist) == 0 {
+			return 0, 0
+		}
+		k := n
+		if k > len(hist) {
+			k = len(hist)
+		}
+		var delta int64
+		var pct float64
+		for i := 0; i < k; i++ {
+			delta += hist[i].DailyOIChange
+			pct += hist[i].OIChangePct
+		}
+		baseOI := hist[k-1].TotalOI - hist[k-1].DailyOIChange
+		if baseOI > 0 {
+			pct = math.Round((float64(delta)/float64(baseOI))*10000.0) / 100.0
+		} else {
+			pct = math.Round(pct*100.0) / 100.0
+		}
+		return delta, pct
+	}
+
+	c3, p3 := sumWindow(3)
+	c5, p5 := sumWindow(5)
+	c7, p7 := sumWindow(7)
+
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"symbol":     sym,
+		"days":       days,
+		"history":    hist,
+		"cum_3d":     c3,
+		"cum_3d_pct": p3,
+		"cum_5d":     c5,
+		"cum_5d_pct": p5,
+		"cum_7d":     c7,
+		"cum_7d_pct": p7,
 	})
 }
 
