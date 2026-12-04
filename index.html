@@ -13639,12 +13639,26 @@
 
         async function updateKiteRequestToken() {
             const input = document.getElementById('kite-request-token-input');
-            if (!input || !input.value) {
-                showNotification("Please enter a request token", true);
+            const statusEl = document.getElementById('kite-token-status-banner');
+            const btn = document.getElementById('btn-exchange-kite-token');
+            const setTokenStatus = (msg, isErr) => {
+                if (!statusEl) return;
+                statusEl.style.display = 'block';
+                statusEl.style.color = isErr ? '#f43f5e' : '#10b981';
+                statusEl.style.background = isErr ? 'rgba(244,63,94,0.1)' : 'rgba(16,185,129,0.1)';
+                statusEl.style.border = isErr ? '1px solid rgba(244,63,94,0.35)' : '1px solid rgba(16,185,129,0.35)';
+                statusEl.innerText = msg;
+            };
+
+            if (!input || !input.value.trim()) {
+                showNotification("Please enter a request token", true, 4000);
+                setTokenStatus("⚠️ Please enter a request token.", true);
                 return;
             }
 
-            showNotification("Exchanging request token with Zerodha...");
+            if (btn) btn.disabled = true;
+            showNotification("Exchanging request token with Zerodha...", false, 4000);
+            setTokenStatus("⏳ Exchanging request token with Zerodha...", false);
 
             try {
                 const response = await fetch('/api/config/access-token', {
@@ -13653,16 +13667,24 @@
                     body: JSON.stringify({ request_token: input.value.trim() })
                 });
 
+                const text = await response.text();
+                let resData = {};
+                try { resData = JSON.parse(text); } catch (_) {}
+
                 if (!response.ok) {
-                    const text = await response.text();
-                    throw new Error(text || "Failed to exchange request token");
+                    const errMsg = resData.error || resData.message || text || "Failed to exchange request token";
+                    throw new Error(errMsg);
                 }
 
-                const resData = await response.json();
-                showNotification(resData.message || "Token exchanged successfully. Restarting...");
+                const okMsg = resData.message || "Access token updated successfully. Container self-restart triggered.";
+                showNotification("✅ " + okMsg, false, 6000);
+                setTokenStatus("✅ " + okMsg, false);
                 input.value = '';
             } catch (err) {
-                showNotification("Error exchanging request token: " + err.message, true);
+                showNotification("❌ Error exchanging request token: " + err.message, true, 6000);
+                setTokenStatus("❌ " + err.message, true);
+            } finally {
+                if (btn) btn.disabled = false;
             }
         }
 
@@ -13721,7 +13743,7 @@
             }
         }
 
-        function showNotification(message, isError = false) {
+        function showNotification(message, isError = false, durationMs = 4000) {
             let container = document.getElementById('toast-container');
             if (!container) {
                 container = document.createElement('div');
@@ -13738,7 +13760,7 @@
 
             const toast = document.createElement('div');
             toast.className = 'toast-notification';
-            toast.style.background = isError ? 'rgba(255, 61, 113, 0.95)' : 'rgba(0, 229, 255, 0.95)';
+            toast.style.background = isError ? 'rgba(225, 29, 72, 0.96)' : 'rgba(5, 150, 105, 0.96)';
             toast.style.color = '#FFFFFF';
             toast.style.padding = '0.75rem 1.25rem';
             toast.style.borderRadius = '8px';
@@ -13761,14 +13783,14 @@
                 toast.style.transform = 'translateY(0) scale(1)';
             });
 
-            // Remove after 2 seconds
+            // Remove after durationMs
             setTimeout(() => {
                 toast.style.opacity = '0';
                 toast.style.transform = 'translateY(-10px) scale(0.98)';
                 setTimeout(() => {
                     toast.remove();
                 }, 300);
-            }, 2000);
+            }, durationMs);
         }
         let candleSeries = null;
         let volumeSeries = null;
@@ -31129,11 +31151,12 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                         <input type="password" id="kite-request-token-input" class="kite-input"
                                             placeholder="Paste 32-character request_token..."
                                             style="flex:1; min-width:200px; text-align:left; font-family:monospace; padding:8px 12px;">
-                                        <button class="btn" onclick="updateKiteRequestToken()"
+                                        <button id="btn-exchange-kite-token" class="btn" onclick="updateKiteRequestToken()"
                                             style="background:var(--color-accent); color:white; font-weight:700; padding:8px 20px; border-radius:6px; border:none; cursor:pointer; font-size:0.813rem; display:flex; align-items:center; gap:6px; white-space:nowrap; box-shadow:0 2px 8px rgba(79,70,229,0.35);">
                                             <span>🔑</span> Exchange Token
                                         </button>
                                     </div>
+                                    <div id="kite-token-status-banner" style="display:none; font-size:0.78rem; font-weight:600; padding:8px 12px; border-radius:6px; margin-top:4px;"></div>
                                     <span style="font-size:0.7rem; color:var(--text-muted);">Unrestricted token
                                         exchange: connects instantly and automatically refreshes live WebSocket ticker
                                         in real-time.</span>
