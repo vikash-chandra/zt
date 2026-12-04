@@ -9048,10 +9048,51 @@
                                             <button class="btn btn-primary"
                                                 style="padding: 0.25rem 0.6rem; font-size: 0.72rem;"
                                                 onclick="fetchIndexOIStockChain()">Load Stock Chain</button>
+                                            <button class="btn btn-secondary" id="ioi-stock-info-btn"
+                                                style="padding: 0.25rem 0.6rem; font-size: 0.72rem; font-weight: 700;"
+                                                onclick="toggleIndexOIStockGuide()"
+                                                title="How to read Stock Option Chain colors & data (with RELIANCE example)">ℹ️ Info</button>
                                         </div>
                                         <span id="ioi-stock-note"
                                             style="font-size: 0.72rem; color: #f59e0b; font-weight: 600;">Future stands
                                             in for spot · Lot-normalized</span>
+                                    </div>
+                                    <div id="ioi-stock-guide-card" style="display: none; background: var(--bg-surface); border: 1px solid rgba(56,189,248,0.35); border-radius: 8px; padding: 0.9rem 1.1rem; font-size: 0.76rem; line-height: 1.5; color: var(--text-secondary);">
+                                        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border-color); padding-bottom:0.5rem; margin-bottom:0.7rem;">
+                                            <strong style="font-size:0.86rem; color:#38bdf8;">📘 How to Read Stock Option Chain (Layman's Guide — RELIANCE Example)</strong>
+                                            <button onclick="toggleIndexOIStockGuide()" style="background:transparent; border:1px solid var(--border-color); color:var(--text-primary); border-radius:5px; padding:2px 8px; cursor:pointer; font-size:0.7rem; font-weight:700;">Hide</button>
+                                        </div>
+                                        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:0.75rem; margin-bottom:0.75rem;">
+                                            <div style="background:rgba(148,163,184,0.06); border:1px solid var(--border-color); border-radius:6px; padding:0.65rem;">
+                                                <div style="font-weight:800; color:var(--text-primary); margin-bottom:0.4rem;">🎨 What Each Color Means (And Why)</div>
+                                                <div style="display:flex; flex-direction:column; gap:0.35rem;">
+                                                    <div><span style="display:inline-block; padding:1px 6px; border-radius:3px; background:#3a3016; color:#e0bd6e; border:1px solid #e0bd6e; font-weight:800; font-size:0.68rem;">GOLD ROW</span> <b>ATM Strike:</b> Current market price center (closest to live Futures).</div>
+                                                    <div><span style="display:inline-block; padding:1px 6px; border-radius:3px; background:#c0392b; color:#fff; font-weight:800; font-size:0.68rem;">DARK RED OI</span> <b>#1 Call OI (Strongest Ceiling):</b> Most Call sellers sit here — price struggles to cross above this.</div>
+                                                    <div><span style="display:inline-block; padding:1px 6px; border-radius:3px; background:#2f8f52; color:#fff; font-weight:800; font-size:0.68rem;">DARK GREEN OI</span> <b>#1 Put OI (Strongest Floor):</b> Most Put sellers sit here — buyers defend this level as support.</div>
+                                                    <div><span style="display:inline-block; padding:1px 6px; border-radius:3px; background:#d4a92a; color:#2e2200; font-weight:800; font-size:0.68rem;">AMBER GOLD OI</span> <b>#2 OI Wall:</b> Second-biggest Support/Resistance wall.</div>
+                                                    <div><span style="display:inline-block; padding:1px 6px; border-radius:3px; background:#f7edc4; color:#5a4715; font-weight:800; font-size:0.68rem;">CREAM OI</span> <b>#3 OI Wall:</b> Third-biggest OI cluster (watch if #1 shifts here).</div>
+                                                </div>
+                                            </div>
+                                            <div style="background:rgba(148,163,184,0.06); border:1px solid var(--border-color); border-radius:6px; padding:0.65rem;">
+                                                <div style="font-weight:800; color:var(--text-primary); margin-bottom:0.4rem;">📊 How to Read OI CHG &amp; Columns</div>
+                                                <div style="display:flex; flex-direction:column; gap:0.3rem;">
+                                                    <div><b>Call OI CHG (<span style="color:#dd8d81;">Red +</span> vs <span style="color:#79c5a1;">Green −</span>):</b> <span style="color:#dd8d81;">+</span> means fresh Call selling (bearish ceiling); <span style="color:#79c5a1;">−</span> means Call sellers are exiting/trapped (bullish!).</div>
+                                                    <div><b>Put OI CHG (<span style="color:#79c5a1;">Green +</span> vs <span style="color:#dd8d81;">Red −</span>):</b> <span style="color:#79c5a1;">+</span> means fresh Put selling (bullish floor); <span style="color:#dd8d81;">−</span> means Put sellers are exiting (bearish!).</div>
+                                                    <div><b>SP (PCR):</b> Put OI ÷ Call OI at that strike. <b>&gt; 1.2</b> = Bullish support; <b>&lt; 0.7</b> = Bearish resistance. Click <b>SP ↓ PCR</b> to flip sort.</div>
+                                                    <div><b>REVERSAL:</b> Exact price where sellers at that strike start losing money &amp; unwinding triggers a fast move.</div>
+                                                    <div><b>Summary Bar:</b> <b>(CE)R</b> = Resistance strike, <b>(PE)S</b> = Support strike, <b>Flip</b> = Gamma Flip level (above = steadier uptrend; below = sharper swings).</div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div style="background:rgba(16,185,129,0.07); border:1px solid rgba(16,185,129,0.28); border-radius:6px; padding:0.65rem;">
+                                            <div style="font-weight:800; color:#10b981; margin-bottom:0.25rem;">💡 Simple Layman Example: How to Trade RELIANCE Using This</div>
+                                            <div>
+                                                Suppose <b>RELIANCE</b> Futures is trading at <b>₹1,505</b> (the <b>Gold ATM row</b> is <b>1,500</b>):<br>
+                                                1. <b>Find the Range:</b> Look for the <b>Dark Green</b> Put cell (say <b>1,480</b> = Floor) and the <b>Dark Red</b> Call cell (say <b>1,540</b> = Ceiling). Big players expect RELIANCE to stay between ₹1,480 and ₹1,540.<br>
+                                                2. <b>Spot Bullish Momentum:</b> If <b>1,500</b> &amp; <b>1,480</b> Put OI CHG are <span style="color:#79c5a1; font-weight:700;">Green (+)</span> (Put writers adding support) AND <b>1,520</b> Call OI CHG turns <span style="color:#79c5a1; font-weight:700;">Green (−)</span> (Call writers running away), RELIANCE is likely to break upward toward <b>1,540</b> — look for Call buys or bullish setups.<br>
+                                                3. <b>Spot Bearish Weakness:</b> If <b>1,500</b> Call OI CHG is heavy <span style="color:#dd8d81; font-weight:700;">Red (+)</span> and Put OI CHG turns <span style="color:#dd8d81; font-weight:700;">Red (−)</span> with PCR &lt; 0.7, avoid buying calls — RELIANCE may slide down toward the Dark Green Put floor.
+                                            </div>
+                                        </div>
                                     </div>
                                     <div id="ioi-stock-summary-bar" class="ioi-aoc-bar"></div>
                                     <div class="ioi-panel" style="overflow: auto; max-height: 540px;">
@@ -31728,6 +31769,15 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
             if (dl && dl.options.length > 0) return;
             const d = await (await fetch('/api/indexoi/stocks/list')).json();
             if (dl) dl.innerHTML = (d.stocks || []).map(s => `<option value="${s}">`).join('');
+        }
+
+        function toggleIndexOIStockGuide() {
+            const card = document.getElementById('ioi-stock-guide-card');
+            const btn = document.getElementById('ioi-stock-info-btn');
+            if (!card) return;
+            const show = (card.style.display === 'none' || card.style.display === '');
+            card.style.display = show ? 'block' : 'none';
+            if (btn) btn.textContent = show ? 'ℹ️ Hide Info' : 'ℹ️ Info';
         }
 
         function updateIndexOISortHeaders() {
