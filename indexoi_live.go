@@ -66,6 +66,39 @@ func (tb *TradingBot) getCachedPrevDayOI(ctx context.Context, token uint32, toda
 	return prevOI
 }
 
+// getCachedPrevDayOIFast returns cached prev-day OI without blocking on HTTP calls.
+func getCachedPrevDayOIFast(token uint32, todayStr string) (int64, bool) {
+	if token == 0 {
+		return 0, false
+	}
+	prevDayOICacheMu.RLock()
+	defer prevDayOICacheMu.RUnlock()
+	if prevDayOICacheDate != todayStr {
+		return 0, false
+	}
+	oi, ok := prevDayOICache[token]
+	return oi, ok
+}
+
+// warmPrevDayOICacheAsync populates prevDayOICache in background for on-demand stock option chains.
+func (tb *TradingBot) warmPrevDayOICacheAsync(tokens []uint32, todayStr string) {
+	if tb.kiteClient == nil || len(tokens) == 0 {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		for _, tok := range tokens {
+			if ctx.Err() != nil {
+				return
+			}
+			if _, ok := getCachedPrevDayOIFast(tok, todayStr); !ok {
+				_ = tb.getCachedPrevDayOI(ctx, tok, todayStr)
+			}
+		}
+	}()
+}
+
 type cachedStockChain struct {
 	fetchedAt time.Time
 	view      scanner.OptionChainAViewResponse
@@ -237,21 +270,32 @@ func (tb *TradingBot) FetchStockOptionChain(ctx context.Context, symbol string, 
 	}
 
 	snaps := make([]data.FOStrikeOISnapshot, 0, len(sel))
+	var missingTokens []uint32
 	for i, st := range sel {
 		p := strikeMap[st]
 		ceQ := optQuotes["NFO:"+p.ce.TradingSymbol]
 		peQ := optQuotes["NFO:"+p.pe.TradingSymbol]
 		cChg := int64(0)
-		if prevCOI := tb.getCachedPrevDayOI(ctx, p.ce.InstrumentToken, todayStr); prevCOI > 0 {
+		if prevCOI, ok := getCachedPrevDayOIFast(p.ce.InstrumentToken, todayStr); ok && prevCOI > 0 {
 			cChg = ceQ.OI - prevCOI
-		} else if ceQ.OIDayLow > 0 && ceQ.OI >= ceQ.OIDayLow {
-			cChg = ceQ.OI - ceQ.OIDayLow
+		} else {
+			if p.ce.InstrumentToken > 0 {
+				missingTokens = append(missingTokens, p.ce.InstrumentToken)
+			}
+			if ceQ.OIDayLow > 0 && ceQ.OI >= ceQ.OIDayLow {
+				cChg = ceQ.OI - ceQ.OIDayLow
+			}
 		}
 		pChg := int64(0)
-		if prevPOI := tb.getCachedPrevDayOI(ctx, p.pe.InstrumentToken, todayStr); prevPOI > 0 {
+		if prevPOI, ok := getCachedPrevDayOIFast(p.pe.InstrumentToken, todayStr); ok && prevPOI > 0 {
 			pChg = peQ.OI - prevPOI
-		} else if peQ.OIDayLow > 0 && peQ.OI >= peQ.OIDayLow {
-			pChg = peQ.OI - peQ.OIDayLow
+		} else {
+			if p.pe.InstrumentToken > 0 {
+				missingTokens = append(missingTokens, p.pe.InstrumentToken)
+			}
+			if peQ.OIDayLow > 0 && peQ.OI >= peQ.OIDayLow {
+				pChg = peQ.OI - peQ.OIDayLow
+			}
 		}
 		cLTPChg := 0.0
 		if ceQ.OHLC.Close > 0 && ceQ.LastPrice > 0 {
@@ -285,6 +329,9 @@ func (tb *TradingBot) FetchStockOptionChain(ctx context.Context, symbol string, 
 			ATMOffset:    (sIdx + i) - atmIdx,
 			SnapshotTime: nowIST,
 		})
+	}
+	if len(missingTokens) > 0 {
+		tb.warmPrevDayOICacheAsync(missingTokens, todayStr)
 	}
 
 	view := scanner.BuildOptionChainAView(sym, todayStr, "", true, false, snaps, []string{todayStr})

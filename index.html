@@ -8911,7 +8911,7 @@
                                                     <th>VOLUME</th>
                                                     <th>LTP / CHG / TV</th>
                                                     <th class="ioi-grp-end">REVERSAL</th>
-                                                    <th class="ioi-th-sp ioi-grp-end">SP ↓ PCR</th>
+                                                    <th class="ioi-th-sp ioi-grp-end" id="ioi-chain-sp-th" style="cursor:pointer; user-select:none;" onclick="toggleIndexOIChainSort('index')" title="Click to toggle Strike Price sort">SP ↓ PCR</th>
                                                     <th>REVERSAL</th>
                                                     <th>LTP / CHG / TV</th>
                                                     <th>VOLUME</th>
@@ -9064,7 +9064,7 @@
                                                     <th>VOLUME</th>
                                                     <th>LTP / CHG / TV</th>
                                                     <th class="ioi-grp-end">REVERSAL</th>
-                                                    <th class="ioi-th-sp ioi-grp-end">SP ↓ PCR</th>
+                                                    <th class="ioi-th-sp ioi-grp-end" id="ioi-stock-sp-th" style="cursor:pointer; user-select:none;" onclick="toggleIndexOIChainSort('stock')" title="Click to toggle Strike Price sort">SP ↓ PCR</th>
                                                     <th>REVERSAL</th>
                                                     <th>LTP / CHG / TV</th>
                                                     <th>VOLUME</th>
@@ -31578,6 +31578,7 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
             const date = document.getElementById('ioi-chain-date').value;
             const time = document.getElementById('ioi-chain-time').value;
             const sort = window._ioiChainSortDesc ? 'desc' : 'asc';
+            updateIndexOISortHeaders();
             const d = await (await fetch(`/api/indexoi/chain?symbol=${sym}&date=${date}&time=${time}&sort=${sort}`)).json();
             if (d.date && !date) document.getElementById('ioi-chain-date').value = d.date;
             populateReplaySelect('ioi-chain-time', d.available_times);
@@ -31729,20 +31730,57 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
             if (dl) dl.innerHTML = (d.stocks || []).map(s => `<option value="${s}">`).join('');
         }
 
-        async function fetchIndexOIStockChain() {
-            const sym = (document.getElementById('ioi-stock-symbol').value || 'RELIANCE').trim().toUpperCase();
-            const sort = window._ioiChainSortDesc ? 'desc' : 'asc';
-            const d = await (await fetch(`/api/indexoi/stocks/chain?symbol=${encodeURIComponent(sym)}&sort=${sort}`)).json();
-            document.getElementById('ioi-stock-note').textContent = d.spot_note || d.error || `Spot/Fut: ${fmtIN(d.spot_price)} · Lot ${d.lot_size || 1}`;
-            const barEl = document.getElementById('ioi-stock-summary-bar');
-            if (barEl) {
-                const cs = d.call_summary || {}, ps = d.put_summary || {};
-                barEl.innerHTML = d.rows && d.rows.length ? `
-                <div class="ioi-aoc-calls">CALLS · TvItm ${fmtIN(cs.tv_itm)} · LTPChg ${fmtIN(cs.ltp_chg)} · OIChg ${cs.oi_chg_pct || 0}% · ΔCe ${cs.total_delta || 0} · (CE)R ${fmtIN(cs.wall_strike)}</div>
-                <div class="ioi-aoc-mid">${d.symbol || sym} · Spot ${fmtIN(d.spot_price)} · F ${fmtIN(d.futures_price)} · GEX ${d.gex_crore || 0} Cr · Flip ${fmtIN(d.flip_strike)}</div>
-                <div class="ioi-aoc-puts">PUTS · (PE)S ${fmtIN(ps.wall_strike)} · ΔPe ${ps.total_delta || 0} · OIChg ${ps.oi_chg_pct || 0}% · LTPChg ${fmtIN(ps.ltp_chg)} · TvItm ${fmtIN(ps.tv_itm)}</div>` : '';
+        function updateIndexOISortHeaders() {
+            const label = window._ioiChainSortDesc ? 'SP ↓ PCR' : 'SP ↑ PCR';
+            const idxTh = document.getElementById('ioi-chain-sp-th');
+            const stkTh = document.getElementById('ioi-stock-sp-th');
+            if (idxTh) idxTh.textContent = label;
+            if (stkTh) stkTh.textContent = label;
+        }
+
+        function toggleIndexOIChainSort(target) {
+            window._ioiChainSortDesc = !window._ioiChainSortDesc;
+            updateIndexOISortHeaders();
+            if (target === 'stock') {
+                fetchIndexOIStockChain();
+            } else {
+                fetchIndexOIChain();
             }
-            renderOptionChainRows('ioi-stock-chain-tbody', d);
+        }
+
+        async function fetchIndexOIStockChain() {
+            const sym = (document.getElementById('ioi-stock-symbol')?.value || 'RELIANCE').trim().toUpperCase();
+            const noteEl = document.getElementById('ioi-stock-note');
+            const tbodyEl = document.getElementById('ioi-stock-chain-tbody');
+            const sort = window._ioiChainSortDesc ? 'desc' : 'asc';
+            updateIndexOISortHeaders();
+            updateIndexOISortHeaders();
+            if (noteEl) noteEl.textContent = `Loading ${sym} option chain...`;
+            if (tbodyEl && tbodyEl.children.length === 0) {
+                tbodyEl.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:1.5rem; color:var(--text-muted);">Loading ${sym} option chain...</td></tr>`;
+            }
+            try {
+                const res = await fetch(`/api/indexoi/stocks/chain?symbol=${encodeURIComponent(sym)}&sort=${sort}`, { cache: 'no-store' });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const d = await res.json();
+                if (noteEl) noteEl.textContent = d.spot_note || d.error || `Spot/Fut: ${fmtIN(d.spot_price)} · Lot ${d.lot_size || 1}`;
+                const barEl = document.getElementById('ioi-stock-summary-bar');
+                if (barEl) {
+                    const cs = d.call_summary || {}, ps = d.put_summary || {};
+                    barEl.innerHTML = d.rows && d.rows.length ? `
+                    <div class="ioi-aoc-calls">CALLS · TvItm ${fmtIN(cs.tv_itm)} · LTPChg ${fmtIN(cs.ltp_chg)} · OIChg ${cs.oi_chg_pct || 0}% · ΔCe ${cs.total_delta || 0} · (CE)R ${fmtIN(cs.wall_strike)}</div>
+                    <div class="ioi-aoc-mid">${d.symbol || sym} · Spot ${fmtIN(d.spot_price)} · F ${fmtIN(d.futures_price)} · GEX ${d.gex_crore || 0} Cr · Flip ${fmtIN(d.flip_strike)}</div>
+                    <div class="ioi-aoc-puts">PUTS · (PE)S ${fmtIN(ps.wall_strike)} · ΔPe ${ps.total_delta || 0} · OIChg ${ps.oi_chg_pct || 0}% · LTPChg ${fmtIN(ps.ltp_chg)} · TvItm ${fmtIN(ps.tv_itm)}</div>` : '';
+                }
+                if ((!d.rows || d.rows.length === 0) && tbodyEl) {
+                    tbodyEl.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:1.5rem; color:var(--color-down);">${d.error || 'No option chain rows returned for ' + sym}</td></tr>`;
+                    return;
+                }
+                renderOptionChainRows('ioi-stock-chain-tbody', d);
+            } catch (err) {
+                if (noteEl) noteEl.textContent = `Error loading ${sym}: ${err.message}`;
+                if (tbodyEl) tbodyEl.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:1.5rem; color:var(--color-down);">Failed to load ${sym} option chain: ${err.message}</td></tr>`;
+            }
         }
 
         async function fetchIndexOIStraddle() {
