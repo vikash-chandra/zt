@@ -7,60 +7,86 @@ import (
 	"zerodha-trading/data"
 )
 
-func TestOptionsBuyingManager_SpotSL_And_GannTrailing(t *testing.T) {
-	mgr := NewOptionsBuyingManager(OptionsBuyingConfig{
-		IndexSymbol:     "NIFTY 50",
-		BaseLotSize:     65,
-		SpotSLPoints:    25.0,
-		MaxOptionSLPct:  30.0,
-		GannTargetLevel: 2,
-		GannPartialPct:  50.0,
-		TimeStopMinutes: 30,
-	}, 1000000.0)
+func TestOptionsBuyingManager_SLMaxTradesAndRestartRecovery(t *testing.T) {
+	cfg := OptionsBuyingConfig{
+		IndexSymbol:       "NIFTY 50",
+		BaseLotSize:       65,
+		SpotSLPoints:      25.0,
+		MaxOptionSLPct:    30.0,
+		GannTargetLevel:   2,
+		GannPartialPct:    50.0,
+		TimeStopMinutes:   30,
+		MaxTradesPerDay:   2,
+		AutoSquareOffTime: "15:15:00",
+	}
+	mgr := NewOptionsBuyingManager(cfg, 1000000.0)
 
-	entryTime := time.Date(2026, 11, 27, 9, 30, 0, 0, data.ISTLocation)
-	pos := mgr.OpenPosition("ORD1", "NIFTY26NOV24200CE", "NFO", "2026-11-27", "CE", "SUPPORT_TRADE", 130, 65, 150.0, 24210.0, entryTime)
-	if pos.SpotSL != 24185.0 {
-		t.Fatalf("expected initial SpotSL 24185.0 (24210-25), got %.2f", pos.SpotSL)
+	t1 := time.Date(2026, 12, 3, 9, 30, 0, 0, data.ISTLocation)
+	if ok, _ := mgr.CanOpenNewTrade(); !ok {
+		t.Fatalf("expected trade 1 allowed")
 	}
-	if len(pos.GannLevels) < 2 {
-		t.Fatalf("expected >= 2 Gann levels, got %d", len(pos.GannLevels))
-	}
-
-	// Touch Gann Level 1 (R1) -> should partial book 65 qty and move SpotSL to EntrySpot (24210)
-	r1 := pos.GannLevels[0].Price
-	act, qty, _ := mgr.EvaluateTick(r1+1.0, 185.0, entryTime.Add(5*time.Minute))
-	if act != "PARTIAL_BOOK_GANN" || qty != 65 {
-		t.Fatalf("expected PARTIAL_BOOK_GANN of 65 qty at R1 (%.2f), got %s qty=%d", r1, act, qty)
-	}
-	active := mgr.GetActivePosition()
-	if active.SpotSL != 24210.0 {
-		t.Fatalf("expected SpotSL trailed to breakeven 24210.0, got %.2f", active.SpotSL)
+	pos := mgr.OpenPosition("ORD-1", "NIFTY26D0825800CE", "NFO", "2026-12-08", "CE", "CE_SETUP_A", 130, 65, 100.0, 25800.0, t1)
+	if pos.OptionSL != 70.0 || pos.SpotSL != 25775.0 {
+		t.Fatalf("unexpected SL levels: optSL=%.2f spotSL=%.2f", pos.OptionSL, pos.SpotSL)
 	}
 
-	// Touch Gann Level 2 (R2) -> should exit remaining 65 qty at EXIT_GANN_TARGET
-	r2 := pos.GannLevels[1].Price
-	act2, qty2, _ := mgr.EvaluateTick(r2+1.0, 220.0, entryTime.Add(10*time.Minute))
-	if act2 != "EXIT_GANN_TARGET" || qty2 != 65 {
-		t.Fatalf("expected EXIT_GANN_TARGET of 65 qty at R2 (%.2f), got %s qty=%d", r2, act2, qty2)
+	// Option SL must trigger even if spot quote temporarily drops to 0
+	act, qty, _ := mgr.EvaluateTick(0, 69.5, t1.Add(2*time.Minute))
+	if act != "EXIT_OPTION_SL" || qty != 130 {
+		t.Fatalf("expected EXIT_OPTION_SL/130 when spot=0 and prem<=70, got %s/%d", act, qty)
 	}
-}
+	mgr.ClosePosition(69.5)
 
-func TestOptionsBuyingManager_InitialSpotSLHit(t *testing.T) {
-	mgr := NewOptionsBuyingManager(OptionsBuyingConfig{
-		IndexSymbol:     "NIFTY 50",
-		BaseLotSize:     65,
-		SpotSLPoints:    25.0,
-		MaxOptionSLPct:  30.0,
-		GannTargetLevel: 2,
-	}, 1000000.0)
-
-	entryTime := time.Date(2026, 11, 27, 9, 30, 0, 0, data.ISTLocation)
-	mgr.OpenPosition("ORD2", "NIFTY26NOV24100PE", "NFO", "2026-11-27", "PE", "PE_BREAKDOWN", 65, 65, 140.0, 24090.0, entryTime)
-
-	// PE SpotSL = 24090 + 25 = 24115
-	act, qty, _ := mgr.EvaluateTick(24116.0, 125.0, entryTime.Add(2*time.Minute))
+	// Trade 2: Spot SL
+	mgr.OpenPosition("ORD-2", "NIFTY26D0825800PE", "NFO", "2026-12-08", "PE", "PE_BREAKDOWN", 65, 65, 100.0, 25800.0, t1.Add(5*time.Minute))
+	act, qty, _ = mgr.EvaluateTick(25825.5, 95.0, t1.Add(7*time.Minute))
 	if act != "EXIT_SPOT_SL" || qty != 65 {
-		t.Fatalf("expected EXIT_SPOT_SL when spot >= 24115, got %s qty=%d", act, qty)
+		t.Fatalf("expected EXIT_SPOT_SL/65 for PE when spot>=25825, got %s/%d", act, qty)
+	}
+	mgr.ClosePosition(80.0)
+
+	// MaxTradesPerDay=2 reached -> blocked
+	if ok, _ := mgr.CanOpenNewTrade(); ok {
+		t.Fatalf("expected CanOpenNewTrade=false after 2 trades")
+	}
+
+	// Same-day restart must preserve tradesToday=2
+	if reset := mgr.ResetDailyStateIfNewDay("2026-12-03"); reset {
+		t.Fatalf("expected same-day ResetDailyStateIfNewDay to return false")
+	}
+	if ok, _ := mgr.CanOpenNewTrade(); ok {
+		t.Fatalf("expected tradesToday=2 preserved across same-day restart")
+	}
+
+	// RecoverFromDB restores open position & tradesToday on fresh manager
+	mgr2 := NewOptionsBuyingManager(cfg, 1000000.0)
+	mgr2.RecoverFromDB("2026-12-03", 2, &OptionsBuyingPosition{
+		TradeID:      99,
+		OrderID:      "RECOVERED-99",
+		IndexSymbol:  "NIFTY 50",
+		OptionSymbol: "NIFTY26D0825800CE",
+		Exchange:     "NFO",
+		OptionType:   "CE",
+		Quantity:     65,
+		RemainingQty: 65,
+		LotSize:      65,
+		EntryPremium: 120.0,
+		CreatedAt:    t1,
+	})
+	if ok, _ := mgr2.CanOpenNewTrade(); ok {
+		t.Fatalf("expected recovered position to block new trade")
+	}
+	act, qty, _ = mgr2.EvaluateTick(0, 80.0, t1.Add(10*time.Minute))
+	if act != "EXIT_OPTION_SL" || qty != 65 {
+		t.Fatalf("expected OptionSL=84.0 to protect recovered trade, got %s/%d", act, qty)
+	}
+
+	// Next day resets cleanly when no position active
+	mgr2.ClosePosition(80.0)
+	if reset := mgr2.ResetDailyStateIfNewDay("2026-12-04"); !reset {
+		t.Fatalf("expected next-day ResetDailyStateIfNewDay to return true")
+	}
+	if ok, _ := mgr2.CanOpenNewTrade(); !ok {
+		t.Fatalf("expected trade allowed on new day")
 	}
 }

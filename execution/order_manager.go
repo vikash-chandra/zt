@@ -87,8 +87,21 @@ func NewExecutionManager(db *data.Database, logger *zap.Logger, kiteClient data.
 		LiveTrading:    liveTrading,
 		orderMap:       make(map[string]*OrderRecord),
 		pendingOrders:  make(map[string]string),
-		maxRetries:     3,
+		maxRetries:     10,
 		retryBackoffMs: 100,
+	}
+}
+
+// SetMaxRetries sets the bounded retry ceiling (1..10) on OrderManager and its ResilientExecutor.
+func (em *ExecutionManager) SetMaxRetries(n int) {
+	if n <= 0 || n > 10 {
+		n = 10
+	}
+	em.mu.Lock()
+	em.maxRetries = n
+	em.mu.Unlock()
+	if em.resilientExec != nil {
+		em.resilientExec.SetMaxRetries(n)
 	}
 }
 

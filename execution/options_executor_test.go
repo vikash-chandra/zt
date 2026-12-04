@@ -211,3 +211,85 @@ func TestOptionsExecutor_ModifyOptionSLOrder(t *testing.T) {
 		t.Fatalf("Expected no error for paper SL order modification, got: %v", errPaper)
 	}
 }
+
+type retryCountingBroker struct {
+	*MockBrokerClient
+	calls       int
+	failUntil   int // fail while calls < failUntil; if < 0 always fail
+	errToReturn error
+}
+
+func (r *retryCountingBroker) PlaceOrder(variety string, params data.OrderParams) (data.OrderResponse, error) {
+	r.calls++
+	r.LastVariety = variety
+	r.LastOrderParams = params
+	if r.failUntil < 0 || r.calls <= r.failUntil {
+		return data.OrderResponse{}, r.errToReturn
+	}
+	return data.OrderResponse{OrderID: fmt.Sprintf("RETRY-OK-%d", r.calls)}, nil
+}
+
+func TestOptionsExecutor_Max10Retries_TransientAndExhausted(t *testing.T) {
+	logger := zap.NewNop()
+
+	// 1. Default max retries = 10; clamping checks
+	exec := NewOptionsExecutor(&MockBrokerClient{}, logger, true)
+	if exec.GetMaxOrderRetries() != 10 {
+		t.Fatalf("expected default max retries 10, got %d", exec.GetMaxOrderRetries())
+	}
+	exec.SetMaxOrderRetries(25)
+	if exec.GetMaxOrderRetries() != 10 {
+		t.Fatalf("expected >10 clamped to 10, got %d", exec.GetMaxOrderRetries())
+	}
+	exec.SetMaxOrderRetries(0)
+	if exec.GetMaxOrderRetries() != 10 {
+		t.Fatalf("expected <=0 defaulted to 10, got %d", exec.GetMaxOrderRetries())
+	}
+
+	// 2. Transient failure for 9 attempts -> succeeds on 10th attempt
+	bTransient := &retryCountingBroker{
+		MockBrokerClient: &MockBrokerClient{},
+		failUntil:        9,
+		errToReturn:      fmt.Errorf("transient network timeout"),
+	}
+	execT := NewOptionsExecutor(bTransient, logger, true)
+	execT.SetStrategy("OPTIONS_OI_BREAKOUT")
+	ordID, _, err := execT.ExecuteOptionOrder("NIFTY26D0825800CE", "BUY", 65, 120.0, "NFO", true)
+	if err != nil {
+		t.Fatalf("expected order to succeed on 10th attempt, got err: %v", err)
+	}
+	if bTransient.calls != 10 || ordID == "" {
+		t.Fatalf("expected 10 calls and non-empty orderID, got calls=%d id=%s", bTransient.calls, ordID)
+	}
+
+	// 3. Persistent failure -> stops at exactly 10 attempts (never 11+)
+	bFail := &retryCountingBroker{
+		MockBrokerClient: &MockBrokerClient{},
+		failUntil:        -1,
+		errToReturn:      fmt.Errorf("broker down"),
+	}
+	execF := NewOptionsExecutor(bFail, logger, true)
+	_, _, errF := execF.ExecuteOptionOrder("NIFTY26D0825800CE", "SELL", 65, 120.0, "NFO", true)
+	if errF == nil {
+		t.Fatalf("expected error after 10 failed attempts")
+	}
+	if bFail.calls != 10 {
+		t.Fatalf("expected exactly 10 retry attempts, got %d", bFail.calls)
+	}
+
+	// 4. PlaceOptionBuySLOrder places SELL SL in live mode and PAPER-SL in paper mode
+	bSL := &retryCountingBroker{
+		MockBrokerClient: &MockBrokerClient{},
+		failUntil:        1,
+		errToReturn:      fmt.Errorf("temporary error"),
+	}
+	execSL := NewOptionsExecutor(bSL, logger, true)
+	execSL.SetStrategy("OPTIONS_OI_BREAKOUT")
+	slID, slErr := execSL.PlaceOptionBuySLOrder("NIFTY26D0825800CE", 65, 84.0, "NFO", true)
+	if slErr != nil || slID == "" || bSL.calls != 2 {
+		t.Fatalf("expected live BUY-option SL order to succeed on 2nd attempt, got id=%s calls=%d err=%v", slID, bSL.calls, slErr)
+	}
+	if bSL.LastOrderParams.TransactionType != "SELL" || bSL.LastOrderParams.OrderType != "SL" {
+		t.Fatalf("expected SELL SL order params, got side=%s type=%s", bSL.LastOrderParams.TransactionType, bSL.LastOrderParams.OrderType)
+	}
+}

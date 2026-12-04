@@ -3,6 +3,8 @@ package execution
 import (
 	"errors"
 	"math"
+	"strings"
+	"sync"
 	"time"
 
 	"go.uber.org/zap"
@@ -10,6 +12,7 @@ import (
 
 // ResilientExecutor wraps API calls with resilience
 type ResilientExecutor struct {
+	mu                  sync.RWMutex
 	logger              *zap.Logger
 	maxRetries          int
 	backoffBase         float64
@@ -22,15 +25,37 @@ type ResilientExecutor struct {
 func NewResilientExecutor(logger *zap.Logger) *ResilientExecutor {
 	return &ResilientExecutor{
 		logger:              logger,
-		maxRetries:          3,
+		maxRetries:          10,
 		backoffBase:         0.5,
 		maxFailuresBeforeCB: 10,
 	}
 }
 
+// SetMaxRetries sets the bounded retry ceiling (clamped 1..10, <=0 defaults to 10).
+func (re *ResilientExecutor) SetMaxRetries(n int) {
+	if n <= 0 || n > 10 {
+		n = 10
+	}
+	re.mu.Lock()
+	re.maxRetries = n
+	re.mu.Unlock()
+}
+
+// GetMaxRetries returns the active retry ceiling (1..10).
+func (re *ResilientExecutor) GetMaxRetries() int {
+	re.mu.RLock()
+	n := re.maxRetries
+	re.mu.RUnlock()
+	if n <= 0 || n > 10 {
+		return 10
+	}
+	return n
+}
+
 // CallWithRetry executes an API call with automatic retry
 func (re *ResilientExecutor) CallWithRetry(apiCall func() error) error {
-	for attempt := 0; attempt < re.maxRetries; attempt++ {
+	maxRetries := re.GetMaxRetries()
+	for attempt := 0; attempt < maxRetries; attempt++ {
 		err := apiCall()
 		if err == nil {
 			re.consecutiveFailures = 0
@@ -98,23 +123,31 @@ func isRateLimited(err error) bool {
 	if err == nil {
 		return false
 	}
-	// In real app, check HTTP 429
-	return err.Error() == "rate limited" || err.Error() == "429"
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "rate limit") || strings.Contains(msg, "429") || strings.Contains(msg, "too many requests")
 }
 
 func isAuthError(err error) bool {
 	if err == nil {
 		return false
 	}
-	return err.Error() == "unauthorized" || err.Error() == "401"
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unauthorized") || strings.Contains(msg, "401") || strings.Contains(msg, "token is invalid")
 }
 
 func isTransientError(err error) bool {
 	if err == nil {
 		return false
 	}
-	msg := err.Error()
-	return msg == "timeout" || msg == "500" || msg == "503" || msg == "502"
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "timeout") ||
+		strings.Contains(msg, "connection") ||
+		strings.Contains(msg, "temporary") ||
+		strings.Contains(msg, "500") ||
+		strings.Contains(msg, "502") ||
+		strings.Contains(msg, "503") ||
+		strings.Contains(msg, "504") ||
+		strings.Contains(msg, "eof")
 }
 
 // HandleMarginChange detects and handles margin requirement changes

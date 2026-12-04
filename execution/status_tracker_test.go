@@ -3,6 +3,7 @@ package execution
 import (
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"testing"
 	"time"
 	"zerodha-trading/data"
@@ -215,5 +216,33 @@ func TestStatusTrackerOrderRejected(t *testing.T) {
 
 	if !mockPM.CloseCalled {
 		t.Error("expected OnOrderClose to be called for rejected order")
+	}
+}
+
+func TestResilientExecutor_Max10Retries_Stocks(t *testing.T) {
+	logger := zap.NewNop()
+	re := NewResilientExecutor(logger)
+	if re.GetMaxRetries() != 10 {
+		t.Fatalf("expected default maxRetries 10, got %d", re.GetMaxRetries())
+	}
+	re.SetMaxRetries(50)
+	if re.GetMaxRetries() != 10 {
+		t.Fatalf("expected >10 clamped to 10, got %d", re.GetMaxRetries())
+	}
+	re.SetMaxRetries(-1)
+	if re.GetMaxRetries() != 10 {
+		t.Fatalf("expected <=0 defaulted to 10, got %d", re.GetMaxRetries())
+	}
+
+	calls := 0
+	err := re.CallWithRetry(func() error {
+		calls++
+		return errors.New("connection timeout")
+	})
+	if err == nil {
+		t.Fatalf("expected error on persistent failure")
+	}
+	if calls != 10 {
+		t.Fatalf("expected exactly 10 stock retry attempts, got %d", calls)
 	}
 }

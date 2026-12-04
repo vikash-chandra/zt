@@ -203,3 +203,49 @@ func TestGetCachedPrevDayOI_AndNegativeUnwinding(t *testing.T) {
 		t.Fatalf("expected negative OI unwinding -471370, got %d", oiChange)
 	}
 }
+
+func TestBuildOIOptionsConfigs_IsolatedFromSuperTrend(t *testing.T) {
+	tb := &TradingBot{}
+	spec, _ := data.ResolveIndexSpec("NIFTY 50")
+
+	// Deliberately set extreme SuperTrend values to verify OI Breakout ignores all of them
+	idxCfg := &data.OptionsIndexConfig{
+		IndexSymbol:       "NIFTY 50",
+		IsActive:          false,
+		IsLive:            true,
+		BaseLotSize:       975,
+		MaxTradesPerDay:   99,
+		ExpiryType:        "MONTHLY",
+		NextMonthDays:     25,
+		TradeStartTime:    "10:15:00",
+		LastNewTradeTime:  "11:00:00",
+		AutoSquareOffTime: "12:00:00",
+		LimitBufferPct:    15.0,
+		MaxOrderRetries:   2,
+
+		OIIsActive:          true,
+		OIIsLive:            false,
+		OIBaseLotSize:       130,
+		OIMaxTradesPerDay:   3,
+		OIExpiryType:        "WEEKLY",
+		OINextMonthDays:     7,
+		OITradeStartTime:    "09:18:00",
+		OILastNewTradeTime:  "14:45:00",
+		OIAutoSquareOffTime: "15:15:00",
+		OILimitBufferPct:    5.0,
+		OIMaxOrderRetries:   10,
+		OISpotSLPoints:      25.0,
+		OISLPct:             30.0,
+	}
+
+	engCfg, riskCfg := tb.buildOIOptionsConfigs(spec, idxCfg)
+	if riskCfg.BaseLotSize != 130 {
+		t.Fatalf("expected OI BaseLotSize 130 (not SuperTrend 975), got %d", riskCfg.BaseLotSize)
+	}
+	if riskCfg.MaxTradesPerDay != 3 {
+		t.Fatalf("expected OI MaxTradesPerDay 3 (not SuperTrend 99), got %d", riskCfg.MaxTradesPerDay)
+	}
+	if engCfg.TradeStartTime != "09:18:00" || engCfg.LastNewTradeTime != "14:45:00" || riskCfg.AutoSquareOffTime != "15:15:00" {
+		t.Fatalf("expected OI times isolated from SuperTrend, got start=%s last=%s sq=%s", engCfg.TradeStartTime, engCfg.LastNewTradeTime, riskCfg.AutoSquareOffTime)
+	}
+}

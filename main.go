@@ -90,6 +90,11 @@ func applySystemConfigsToSettings(cfg *config.Settings, sysConfigs map[string]ma
 				cfg.MaxHoldingTimeMin = v
 			}
 		}
+		if val, exists := eq["max_order_retries"]; exists {
+			if v, err := strconv.Atoi(val); err == nil {
+				cfg.MaxOrderRetries = config.ClampOrderRetries(v)
+			}
+		}
 		if val, exists := eq["max_loss_streaks"]; exists {
 			if v, err := strconv.Atoi(val); err == nil && v > 0 {
 				cfg.MaxLossStreaks = v
@@ -2102,6 +2107,13 @@ func (tb *TradingBot) loadModularStrategyConfigs(cachedConfigs ...map[string]map
 				tb.riskMgr.SetMaxHoldingTimeMin(v)
 			}
 		}
+		if v, err := strconv.Atoi(eqCfgMap["max_order_retries"]); err == nil {
+			clamped := config.ClampOrderRetries(v)
+			tb.cfg.MaxOrderRetries = clamped
+			if tb.execMgr != nil {
+				tb.execMgr.SetMaxRetries(clamped)
+			}
+		}
 		if v, err := strconv.ParseFloat(eqCfgMap["max_daily_loss_amount"], 64); err == nil && v >= 0 {
 			tb.cfg.MaxDailyLossAmount = v
 			if tb.riskMgr != nil {
@@ -2841,7 +2853,9 @@ func initRiskAndExecution(cfg *config.Settings, db *data.Database, logger *monit
 	}
 
 	resilientExec := execution.NewResilientExecutor(logger.Logger)
+	resilientExec.SetMaxRetries(cfg.MaxOrderRetries)
 	execMgr := execution.NewExecutionManager(db, logger.Logger, kiteClient, resilientExec, cfg.LiveTrading)
+	execMgr.SetMaxRetries(cfg.MaxOrderRetries)
 	statusTracker := execution.NewStatusTracker(execMgr, riskMgr, logger.Logger)
 	rrCalculator := risk.InitializeRiskRewardCalculator(cfg.RiskRewardType)
 
@@ -3229,6 +3243,9 @@ func (tb *TradingBot) runOptionsBotLoop(loc *time.Location) {
 	optionsExec := execution.NewOptionsExecutor(tb.kiteClient, tb.logger.Logger, tb.cfg.Options.LiveTrading)
 	if tb.cfg.Options.LimitBufferPct > 0 {
 		optionsExec.SetLimitBufferPct(tb.cfg.Options.LimitBufferPct)
+	}
+	if tb.cfg.Options.MaxOrderRetries > 0 {
+		optionsExec.SetMaxOrderRetries(tb.cfg.Options.MaxOrderRetries)
 	}
 
 	ticker := time.NewTicker(5 * time.Second)

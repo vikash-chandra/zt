@@ -48,6 +48,7 @@ type OptionsBuyingPosition struct {
 	HighestGannIdx   int                       `json:"highest_gann_idx"` // -1 = none touched yet
 	GannPremSnapshot []float64                 `json:"gann_prem_snapshot"`
 	PartialBooked    bool                      `json:"partial_booked"`
+	ExitFailed       bool                      `json:"exit_failed"`
 	CreatedAt        time.Time                 `json:"created_at"`
 }
 
@@ -122,6 +123,83 @@ func (m *OptionsBuyingManager) ResetDailyState(dayStr string) {
 	m.currentDay = dayStr
 	m.tradesToday = 0
 	m.dailyPnL = 0
+}
+
+// ResetDailyStateIfNewDay resets daily counters only if dayStr differs from currentDay and no position is active.
+func (m *OptionsBuyingManager) ResetDailyStateIfNewDay(dayStr string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.currentDay == dayStr {
+		return false
+	}
+	if m.activePosition != nil {
+		m.currentDay = dayStr
+		return false
+	}
+	m.currentDay = dayStr
+	m.tradesToday = 0
+	m.dailyPnL = 0
+	return true
+}
+
+// RecoverFromDB restores today's trade count and any active OPTIONS_OI_BREAKOUT position on startup/pod restart.
+func (m *OptionsBuyingManager) RecoverFromDB(dayStr string, tradesToday int, active *OptionsBuyingPosition) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.currentDay = dayStr
+	if tradesToday > m.tradesToday {
+		m.tradesToday = tradesToday
+	}
+	if active != nil && m.activePosition == nil {
+		if active.SpotSL == 0 && active.EntrySpot > 0 {
+			if active.OptionType == "CE" {
+				active.SpotSL = active.EntrySpot - m.cfg.SpotSLPoints
+			} else {
+				active.SpotSL = active.EntrySpot + m.cfg.SpotSLPoints
+			}
+		}
+		if active.OptionSL == 0 && active.EntryPremium > 0 {
+			active.OptionSL = roundOptionTick(math.Max(0.05, active.EntryPremium*(1.0-m.cfg.MaxOptionSLPct/100.0)))
+		}
+		if active.LatestPremium == 0 {
+			active.LatestPremium = active.EntryPremium
+		}
+		if active.HighestPremium == 0 {
+			active.HighestPremium = active.EntryPremium
+		}
+		if active.RemainingQty == 0 {
+			active.RemainingQty = active.Quantity
+		}
+		if len(active.GannLevels) == 0 && active.EntrySpot > 0 {
+			gannResp := scanner.CalculateGannLevelsWithCount(m.cfg.IndexSymbol, "custom", active.EntrySpot, active.EntrySpot, 10)
+			if active.OptionType == "CE" {
+				active.GannLevels = gannResp.BuyTargets
+			} else {
+				active.GannLevels = gannResp.SellTargets
+			}
+			active.HighestGannIdx = -1
+			active.GannPremSnapshot = make([]float64, len(active.GannLevels))
+		}
+		m.activePosition = active
+	}
+}
+
+// SetSLOrderID stores the broker-side protective SL order ID on the active position.
+func (m *OptionsBuyingManager) SetSLOrderID(slOrderID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.activePosition != nil {
+		m.activePosition.SLOrderID = slOrderID
+	}
+}
+
+// MarkExitFailed marks/unmarks whether exit order placement exhausted all retries.
+func (m *OptionsBuyingManager) MarkExitFailed(failed bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.activePosition != nil {
+		m.activePosition.ExitFailed = failed
+	}
 }
 
 // CanOpenNewTrade checks daily trade limits and whether a position is already open.

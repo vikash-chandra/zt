@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"time"
 	"zerodha-trading/data"
 
@@ -12,33 +13,73 @@ import (
 
 // OptionsExecutor handles order execution for options trading (Paper Mode or Live Zerodha execution)
 type OptionsExecutor struct {
-	broker         data.BrokerClient
-	logger         *zap.Logger
-	liveTrading    bool
-	limitBufferPct float64
+	mu              sync.RWMutex
+	broker          data.BrokerClient
+	logger          *zap.Logger
+	liveTrading     bool
+	limitBufferPct  float64
+	maxOrderRetries int
+	strategyName    string
 }
 
 // NewOptionsExecutor creates a new OptionsExecutor
 func NewOptionsExecutor(broker data.BrokerClient, logger *zap.Logger, liveTrading bool) *OptionsExecutor {
 	return &OptionsExecutor{
-		broker:         broker,
-		logger:         logger,
-		liveTrading:    liveTrading,
-		limitBufferPct: 0.05, // default 5%
+		broker:          broker,
+		logger:          logger,
+		liveTrading:     liveTrading,
+		limitBufferPct:  0.05, // default 5%
+		maxOrderRetries: 10,
+		strategyName:    "OPTIONS_SUPERTREND",
 	}
+}
+
+// SetStrategy sets the strategy tag attached to placed option orders.
+func (e *OptionsExecutor) SetStrategy(strategyName string) {
+	e.mu.Lock()
+	if strings.TrimSpace(strategyName) != "" {
+		e.strategyName = strings.TrimSpace(strategyName)
+	}
+	e.mu.Unlock()
+}
+
+// SetMaxOrderRetries sets the max retry attempts for failed order placements (clamped 1..10).
+func (e *OptionsExecutor) SetMaxOrderRetries(n int) {
+	if n <= 0 || n > 10 {
+		n = 10
+	}
+	e.mu.Lock()
+	e.maxOrderRetries = n
+	e.mu.Unlock()
+}
+
+// GetMaxOrderRetries returns the active max retry attempts (1..10).
+func (e *OptionsExecutor) GetMaxOrderRetries() int {
+	e.mu.RLock()
+	n := e.maxOrderRetries
+	e.mu.RUnlock()
+	if n <= 0 || n > 10 {
+		return 10
+	}
+	return n
 }
 
 // SetLimitBufferPct updates the limit execution buffer percentage (e.g. 5.0 for 5%)
 func (e *OptionsExecutor) SetLimitBufferPct(pct float64) {
 	if pct > 0 {
+		e.mu.Lock()
 		e.limitBufferPct = pct / 100.0
+		e.mu.Unlock()
 	}
 }
 
 // GetLimitBufferPct returns the active limit buffer fraction (e.g. 0.05 for 5%)
 func (e *OptionsExecutor) GetLimitBufferPct() float64 {
-	if e.limitBufferPct > 0 {
-		return e.limitBufferPct
+	e.mu.RLock()
+	b := e.limitBufferPct
+	e.mu.RUnlock()
+	if b > 0 {
+		return b
 	}
 	return 0.05
 }
@@ -91,6 +132,13 @@ func (e *OptionsExecutor) ExecuteOptionOrder(symbol, side string, qty int, price
 		limitPrice = math.Ceil(price*(1.0+buffer)*20.0) / 20.0
 	}
 
+	e.mu.RLock()
+	stratName := e.strategyName
+	e.mu.RUnlock()
+	if stratName == "" {
+		stratName = "OPTIONS_SUPERTREND"
+	}
+
 	orderReq := OrderRequest{
 		TradingSymbol:   symbol,
 		Exchange:        exch,
@@ -100,9 +148,10 @@ func (e *OptionsExecutor) ExecuteOptionOrder(symbol, side string, qty int, price
 		Product:         "MIS",
 		Validity:        "DAY",
 		Price:           &limitPrice,
-		Strategy:        "OPTIONS_SUPERTREND",
+		Strategy:        stratName,
 	}
 
+	maxRetries := e.GetMaxOrderRetries()
 	e.logger.Info("[LIVE OPTION ORDER] Submitting aggressive limit order to Zerodha API",
 		zap.String("exchange", exch),
 		zap.String("symbol", symbol),
@@ -110,25 +159,43 @@ func (e *OptionsExecutor) ExecuteOptionOrder(symbol, side string, qty int, price
 		zap.Int("qty", qty),
 		zap.Float64("ltp", price),
 		zap.Float64("limit_price", limitPrice),
+		zap.Int("max_retries", maxRetries),
 	)
 
-	orderID, err := e.PlaceOrderWithBroker(orderReq)
-	if err != nil {
-		// Fallback for Zerodha RMS "Maximum allowable quantity for this scrip is 0" or price band rejections
-		errMsg := strings.ToLower(err.Error())
-		if side == "BUY" && (strings.Contains(errMsg, "maximum allowable quantity") || strings.Contains(errMsg, "circuit limit") || strings.Contains(errMsg, "price band")) {
-			e.logger.Warn("[LIVE OPTION ORDER] Limit order rejected by RMS; retrying as MARKET order for squareoff",
+	var orderID string
+	var err error
+	for attempt := 1; attempt <= maxRetries; attempt++ {
+		orderID, err = e.PlaceOrderWithBroker(orderReq)
+		if err != nil {
+			// Fallback for Zerodha RMS "Maximum allowable quantity for this scrip is 0" or price band rejections
+			errMsg := strings.ToLower(err.Error())
+			if side == "BUY" && (strings.Contains(errMsg, "maximum allowable quantity") || strings.Contains(errMsg, "circuit limit") || strings.Contains(errMsg, "price band")) {
+				e.logger.Warn("[LIVE OPTION ORDER] Limit order rejected by RMS; retrying as MARKET order",
+					zap.String("symbol", symbol),
+					zap.Int("attempt", attempt),
+					zap.Error(err),
+				)
+				marketReq := orderReq
+				marketReq.OrderType = OrderTypeMarket
+				marketReq.Price = nil
+				orderID, err = e.PlaceOrderWithBroker(marketReq)
+			}
+		}
+		if err == nil {
+			break
+		}
+		if attempt < maxRetries {
+			e.logger.Warn("[LIVE OPTION ORDER] Order placement failed; retrying",
 				zap.String("symbol", symbol),
+				zap.Int("attempt", attempt),
+				zap.Int("max_retries", maxRetries),
 				zap.Error(err),
 			)
-			marketReq := orderReq
-			marketReq.OrderType = OrderTypeMarket
-			marketReq.Price = nil
-			orderID, err = e.PlaceOrderWithBroker(marketReq)
+			time.Sleep(time.Duration(attempt) * 200 * time.Millisecond)
 		}
-		if err != nil {
-			return "", 0, fmt.Errorf("failed to place live options order: %w", err)
-		}
+	}
+	if err != nil {
+		return "", 0, fmt.Errorf("failed to place live options order after %d attempts: %w", maxRetries, err)
 	}
 
 	fillPrice := price
@@ -190,7 +257,17 @@ func (e *OptionsExecutor) PlaceOrderWithBroker(req OrderRequest) (string, error)
 }
 
 // PlaceOptionSLOrder places a broker-side SL-M (Stop-Loss Market) order on Zerodha exchange to guarantee exchange-level SL protection
+// PlaceOptionSLOrder places a protective broker-side BUY SL order for sold option positions.
 func (e *OptionsExecutor) PlaceOptionSLOrder(symbol string, qty int, triggerPrice float64, opts ...interface{}) (string, error) {
+	return e.placeOptionSLOrderWithSide(symbol, "BUY", qty, triggerPrice, opts...)
+}
+
+// PlaceOptionBuySLOrder places a protective broker-side SELL SL order for bought option positions (e.g. OI Breakout).
+func (e *OptionsExecutor) PlaceOptionBuySLOrder(symbol string, qty int, triggerPrice float64, opts ...interface{}) (string, error) {
+	return e.placeOptionSLOrderWithSide(symbol, "SELL", qty, triggerPrice, opts...)
+}
+
+func (e *OptionsExecutor) placeOptionSLOrderWithSide(symbol, side string, qty int, triggerPrice float64, opts ...interface{}) (string, error) {
 	exch := "NFO"
 	if strings.HasPrefix(symbol, "SENSEX") {
 		exch = "BFO"
@@ -214,6 +291,7 @@ func (e *OptionsExecutor) PlaceOptionSLOrder(symbol string, qty int, triggerPric
 			zap.String("sl_order_id", simulatedSLID),
 			zap.String("exchange", exch),
 			zap.String("symbol", symbol),
+			zap.String("side", side),
 			zap.Float64("trigger_price", triggerPrice),
 		)
 		return simulatedSLID, nil
@@ -225,30 +303,55 @@ func (e *OptionsExecutor) PlaceOptionSLOrder(symbol string, qty int, triggerPric
 
 	trigPrice := math.Round(triggerPrice*20.0) / 20.0
 	buffer := e.GetLimitBufferPct()
-	limitPrice := math.Ceil(trigPrice*(1.0+buffer)*20.0) / 20.0
+	var limitPrice float64
+	if side == "SELL" {
+		limitPrice = math.Max(0.05, math.Floor(trigPrice*(1.0-buffer)*20.0)/20.0)
+	} else {
+		limitPrice = math.Ceil(trigPrice*(1.0+buffer)*20.0) / 20.0
+	}
+
+	e.mu.RLock()
+	stratName := e.strategyName
+	e.mu.RUnlock()
+	if stratName == "" {
+		stratName = "OPTIONS_SUPERTREND"
+	}
 
 	orderReq := OrderRequest{
 		TradingSymbol:   symbol,
 		Exchange:        exch,
 		Quantity:        qty,
-		TransactionType: "BUY",
+		TransactionType: side,
 		OrderType:       OrderTypeSL,
 		Product:         "MIS",
 		Validity:        "DAY",
 		TriggerPrice:    &trigPrice,
 		Price:           &limitPrice,
-		Strategy:        "OPTIONS_SUPERTREND",
+		Strategy:        stratName,
 	}
 
 	e.logger.Info("[LIVE OPTION SL ORDER] Submitting SL Limit order to Zerodha API",
 		zap.String("exchange", exch),
 		zap.String("symbol", symbol),
+		zap.String("side", side),
 		zap.Int("qty", qty),
 		zap.Float64("trigger_price", trigPrice),
 		zap.Float64("limit_price", limitPrice),
 	)
 
-	return e.PlaceOrderWithBroker(orderReq)
+	maxRetries := e.GetMaxOrderRetries()
+	var orderID string
+	var err error
+	for attempt := 1; attempt <= maxRetries; attempt++ {
+		orderID, err = e.PlaceOrderWithBroker(orderReq)
+		if err == nil {
+			return orderID, nil
+		}
+		if attempt < maxRetries {
+			time.Sleep(time.Duration(attempt) * 200 * time.Millisecond)
+		}
+	}
+	return "", fmt.Errorf("failed to place live option SL order after %d attempts: %w", maxRetries, err)
 }
 
 // CancelOptionOrder cancels an open order (such as an open SL order) on Zerodha exchange

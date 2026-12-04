@@ -147,6 +147,7 @@ type Settings struct {
 	ATRPeriod                   int
 	OBIWindow                   int
 	DefaultOrderType            string
+	MaxOrderRetries             int
 
 	// EMA Indicators
 	EMAFastPeriod        int
@@ -247,11 +248,12 @@ type OptionsConfig struct {
 	MasterCandleBufferTicks int
 	LimitBufferPct          float64
 	MaxTradesPerDay         int
+	MaxOrderRetries         int
 	StrikeCandidatePoolSize int
 	ActiveIndices           []string
 	LiveIndices             []string
 
-	// OI Breakout Options Buying Strategy (1m Spot + 3m IndexOI)
+	// OI Breakout Options Buying Strategy (1m Spot + 3m IndexOI) - strictly independent from SuperTrend
 	OISymbols                []string
 	OICandleTF               string
 	OIIntervalMin            int
@@ -277,6 +279,14 @@ type OptionsConfig struct {
 	OITimeStopMin            int
 	OIReentryCooldownCandles int
 	OITradeStartTime         string
+	OILastNewTradeTime       string
+	OIAutoSquareOffTime      string
+	OIBaseLotSize            int
+	OIMaxTradesPerDay        int
+	OIExpiryType             string
+	OINextMonthDays          int
+	OILimitBufferPct         float64
+	OIMaxOrderRetries        int
 }
 
 type ScannerConfig struct {
@@ -433,6 +443,7 @@ func Load() (*Settings, error) {
 		ATRPeriod:                   14,  // Standard ATR
 		OBIWindow:                   5,   // 5 ticks
 		DefaultOrderType:            getEnvOrDefault("DEFAULT_ORDER_TYPE", "MARKET"),
+		MaxOrderRetries:             clampOrderRetries(getEnvOrDefaultInt("MAX_ORDER_RETRIES", 10)),
 
 		// Monitoring
 		LogLevel:              getEnvOrDefault("LOG_LEVEL", "info"),
@@ -530,6 +541,15 @@ func Load() (*Settings, error) {
 			OITimeStopMin:            getEnvOrDefaultInt("OPT_OI_TIME_STOP_MIN", 30),
 			OIReentryCooldownCandles: getEnvOrDefaultInt("OPT_OI_REENTRY_COOLDOWN_CANDLES", 5),
 			OITradeStartTime:         getEnvOrDefault("OPT_OI_TRADE_START_TIME", "09:21:00"),
+			OILastNewTradeTime:       getEnvOrDefault("OPT_OI_LAST_NEW_TRADE_TIME", "14:45:00"),
+			OIAutoSquareOffTime:      getEnvOrDefault("OPT_OI_AUTO_SQUARE_OFF_TIME", "15:15:00"),
+			OIBaseLotSize:            getEnvOrDefaultInt("OPT_OI_BASE_LOT_SIZE", 0),
+			OIMaxTradesPerDay:        getEnvOrDefaultInt("OPT_OI_MAX_TRADES_PER_DAY", 4),
+			OIExpiryType:             getEnvOrDefault("OPT_OI_EXPIRY_TYPE", "WEEKLY"),
+			OINextMonthDays:          getEnvOrDefaultInt("OPT_OI_NEXT_MONTH_DAYS", 7),
+			OILimitBufferPct:         getEnvOrDefaultFloat("OPT_OI_LIMIT_BUFFER_PCT", 5.0),
+			OIMaxOrderRetries:        clampOrderRetries(getEnvOrDefaultInt("OPT_OI_MAX_ORDER_RETRIES", 10)),
+			MaxOrderRetries:          clampOrderRetries(getEnvOrDefaultInt("OPT_MAX_ORDER_RETRIES", 10)),
 		},
 		Scanner: ScannerConfig{
 			Enabled:              getEnvOrDefaultBool("SCANNER_ENABLED", true),
@@ -694,4 +714,19 @@ func SaveAccessTokenToEnv(filePath string, token string) error {
 
 	output := strings.Join(lines, "\n")
 	return os.WriteFile(filePath, []byte(output), 0644)
+}
+
+// ClampOrderRetries enforces a strict 1..10 retry ceiling (defaulting <=0 to 10).
+func ClampOrderRetries(n int) int {
+	if n <= 0 {
+		return 10
+	}
+	if n > 10 {
+		return 10
+	}
+	return n
+}
+
+func clampOrderRetries(n int) int {
+	return ClampOrderRetries(n)
 }

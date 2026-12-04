@@ -38,11 +38,49 @@ func (tb *TradingBot) initOIOptionsSubsystem() {
 		initBal = tb.cfg.Options.PaperBalance
 	}
 
+	nowIST := data.NowIST()
+	todayStr := nowIST.Format("2006-01-02")
+	startOfDay := time.Date(nowIST.Year(), nowIST.Month(), nowIST.Day(), 0, 0, 0, 0, data.ISTLocation)
+
 	for _, spec := range data.GetAllSupportedIndices() {
 		idxCfg := tb.GetIndexConfig(spec.Name)
 		engCfg, riskCfg := tb.buildOIOptionsConfigs(spec, idxCfg)
-		tb.oiEngines[spec.Name] = strategy.NewOIBreakoutEngine(engCfg)
-		tb.oiBuyManagers[spec.Name] = risk.NewOptionsBuyingManager(riskCfg, initBal)
+		eng := strategy.NewOIBreakoutEngine(engCfg)
+		mgr := risk.NewOptionsBuyingManager(riskCfg, initBal)
+
+		if tb.db != nil {
+			tradesToday, _ := tb.db.GetOptionsTodayTradesCountByStrategy(tb.ctx, startOfDay, spec.CleanPrefix, "OPTIONS_OI_BREAKOUT")
+			var recoveredPos *risk.OptionsBuyingPosition
+			if tID, sym, qty, entryPrem, entryTime, expDate, err := tb.db.GetActiveOptionsTradeByStrategy(tb.ctx, spec.CleanPrefix, "OPTIONS_OI_BREAKOUT"); err == nil && tID > 0 {
+				optType := "CE"
+				if strings.Contains(sym, "PE") {
+					optType = "PE"
+				}
+				exch := "NFO"
+				if strings.HasPrefix(sym, "SENSEX") {
+					exch = "BFO"
+				}
+				recoveredPos = &risk.OptionsBuyingPosition{
+					TradeID:      tID,
+					OrderID:      fmt.Sprintf("RECOVERED-%d", tID),
+					IndexSymbol:  spec.Name,
+					OptionSymbol: sym,
+					Exchange:     exch,
+					ExpiryDate:   expDate,
+					OptionType:   optType,
+					Quantity:     qty,
+					RemainingQty: qty,
+					LotSize:      spec.BaseLotSize,
+					EntryPremium: entryPrem,
+					CreatedAt:    data.NormalizeToIST(entryTime),
+				}
+				eng.SetInPosition(true)
+			}
+			mgr.RecoverFromDB(todayStr, tradesToday, recoveredPos)
+		}
+
+		tb.oiEngines[spec.Name] = eng
+		tb.oiBuyManagers[spec.Name] = mgr
 	}
 }
 
@@ -107,8 +145,14 @@ func (tb *TradingBot) buildOIOptionsConfigs(spec *data.IndexSpec, idxCfg *data.O
 		if o.OITradeStartTime != "" {
 			engCfg.TradeStartTime = o.OITradeStartTime
 		}
-		if o.LastNewTradeTime != "" {
-			engCfg.LastNewTradeTime = o.LastNewTradeTime
+		if o.OILastNewTradeTime != "" {
+			engCfg.LastNewTradeTime = o.OILastNewTradeTime
+		}
+		if o.OIBaseLotSize > 0 {
+			riskCfg.BaseLotSize = o.OIBaseLotSize
+		}
+		if o.OIMaxTradesPerDay > 0 {
+			riskCfg.MaxTradesPerDay = o.OIMaxTradesPerDay
 		}
 		if o.OISpotSLPoints > 0 {
 			riskCfg.SpotSLPoints = o.OISpotSLPoints
@@ -125,8 +169,8 @@ func (tb *TradingBot) buildOIOptionsConfigs(spec *data.IndexSpec, idxCfg *data.O
 		if o.OITimeStopMin >= 0 {
 			riskCfg.TimeStopMinutes = o.OITimeStopMin
 		}
-		if o.AutoSquareOffTime != "" {
-			riskCfg.AutoSquareOffTime = o.AutoSquareOffTime
+		if o.OIAutoSquareOffTime != "" {
+			riskCfg.AutoSquareOffTime = o.OIAutoSquareOffTime
 		}
 	}
 
@@ -173,14 +217,14 @@ func (tb *TradingBot) buildOIOptionsConfigs(spec *data.IndexSpec, idxCfg *data.O
 		if idxCfg.OIReentryCooldownCandles >= 0 {
 			engCfg.ReentryCooldownCandles = idxCfg.OIReentryCooldownCandles
 		}
-		if idxCfg.TradeStartTime != "" {
-			engCfg.TradeStartTime = idxCfg.TradeStartTime
+		if idxCfg.OITradeStartTime != "" {
+			engCfg.TradeStartTime = idxCfg.OITradeStartTime
 		}
-		if idxCfg.LastNewTradeTime != "" {
-			engCfg.LastNewTradeTime = idxCfg.LastNewTradeTime
+		if idxCfg.OILastNewTradeTime != "" {
+			engCfg.LastNewTradeTime = idxCfg.OILastNewTradeTime
 		}
-		if idxCfg.BaseLotSize > 0 {
-			riskCfg.BaseLotSize = idxCfg.BaseLotSize
+		if idxCfg.OIBaseLotSize > 0 {
+			riskCfg.BaseLotSize = idxCfg.OIBaseLotSize
 		}
 		if idxCfg.OISpotSLPoints > 0 {
 			riskCfg.SpotSLPoints = idxCfg.OISpotSLPoints
@@ -197,11 +241,11 @@ func (tb *TradingBot) buildOIOptionsConfigs(spec *data.IndexSpec, idxCfg *data.O
 		if idxCfg.OITimeStopMin >= 0 {
 			riskCfg.TimeStopMinutes = idxCfg.OITimeStopMin
 		}
-		if idxCfg.MaxTradesPerDay > 0 {
-			riskCfg.MaxTradesPerDay = idxCfg.MaxTradesPerDay
+		if idxCfg.OIMaxTradesPerDay > 0 {
+			riskCfg.MaxTradesPerDay = idxCfg.OIMaxTradesPerDay
 		}
-		if idxCfg.AutoSquareOffTime != "" {
-			riskCfg.AutoSquareOffTime = idxCfg.AutoSquareOffTime
+		if idxCfg.OIAutoSquareOffTime != "" {
+			riskCfg.AutoSquareOffTime = idxCfg.OIAutoSquareOffTime
 		}
 	}
 
@@ -277,6 +321,7 @@ func (tb *TradingBot) runOIOptionsBotLoop(loc *time.Location) {
 
 	strikeSelector := selection.NewOptionStrikeSelector(tb.securityMaster)
 	optionsExec := execution.NewOptionsExecutor(tb.kiteClient, tb.logger.Logger, false)
+	optionsExec.SetStrategy("OPTIONS_OI_BREAKOUT")
 
 	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
@@ -297,9 +342,7 @@ func (tb *TradingBot) runOIOptionsBotLoop(loc *time.Location) {
 					eng.ResetDailyState()
 				}
 				for _, mgr := range tb.oiBuyManagers {
-					if mgr.GetActivePosition() == nil {
-						mgr.ResetDailyState(dayStr)
-					}
+					mgr.ResetDailyStateIfNewDay(dayStr)
 				}
 				if tb.oiDeltaBuffer != nil {
 					tb.oiDeltaBuffer.ResetDay("")
@@ -343,28 +386,52 @@ func (tb *TradingBot) runOIOptionsBotLoop(loc *time.Location) {
 						if strikeMode == "" {
 							strikeMode = "1_ITM"
 						}
-						expType := idxCfg.ExpiryType
+						expType := idxCfg.OIExpiryType
 						if expType == "" {
 							expType = "WEEKLY"
 						}
+						nextMonthDays := idxCfg.OINextMonthDays
+						if nextMonthDays <= 0 {
+							nextMonthDays = 7
+						}
 						sel, err := strikeSelector.SelectATMOrITMStrike(
 							spec.Name, spotLTP, sig.OptionType, strikeMode,
-							expType, idxCfg.NextMonthDays, idxCfg.OIRollover0DTE, tb.kiteClient,
+							expType, nextMonthDays, idxCfg.OIRollover0DTE, tb.kiteClient,
 						)
 						if err == nil && sel != nil && sel.SelectedLTP > 0 {
-							qty := idxCfg.BaseLotSize
+							qty := idxCfg.OIBaseLotSize
+							if qty <= 0 && tb.cfg != nil && tb.cfg.Options.OIBaseLotSize > 0 {
+								qty = tb.cfg.Options.OIBaseLotSize
+							}
 							if qty <= 0 {
 								qty = spec.BaseLotSize
 							}
-							if idxCfg.LimitBufferPct > 0 {
-								optionsExec.SetLimitBufferPct(idxCfg.LimitBufferPct)
+							limitBuf := idxCfg.OILimitBufferPct
+							if limitBuf <= 0 && tb.cfg != nil && tb.cfg.Options.OILimitBufferPct > 0 {
+								limitBuf = tb.cfg.Options.OILimitBufferPct
 							}
+							if limitBuf > 0 {
+								optionsExec.SetLimitBufferPct(limitBuf)
+							}
+							retries := idxCfg.OIMaxOrderRetries
+							if retries <= 0 && tb.cfg != nil {
+								retries = tb.cfg.Options.OIMaxOrderRetries
+							}
+							optionsExec.SetMaxOrderRetries(retries)
+
 							ordID, fillPrice, ordErr := optionsExec.ExecuteOptionOrder(sel.OptionSymbol, "BUY", qty, sel.SelectedLTP, sel.Exchange, idxCfg.OIIsLive)
 							if ordErr == nil {
 								pos := mgr.OpenPosition(ordID, sel.OptionSymbol, sel.Exchange, sel.ExpiryDate, sig.OptionType, sig.SetupName, qty, spec.BaseLotSize, fillPrice, spotLTP, nowIST)
 								if tb.db != nil && pos != nil {
 									if tid, err := tb.db.CreateLiveTrade(tb.ctx, sel.OptionSymbol, "BUY", qty, fillPrice, nowIST, sel.ExpiryDate, "OPTIONS_OI_BREAKOUT"); err == nil {
 										pos.TradeID = tid
+									}
+								}
+								if idxCfg.OIIsLive && pos != nil && pos.OptionSL > 0 {
+									if slOrdID, slErr := optionsExec.PlaceOptionBuySLOrder(sel.OptionSymbol, qty, pos.OptionSL, sel.Exchange, true); slErr == nil && slOrdID != "" {
+										mgr.SetSLOrderID(slOrdID)
+									} else if slErr != nil {
+										tb.logger.Error("[OI_BREAKOUT] Failed to place protective broker SL order", map[string]interface{}{"symbol": sel.OptionSymbol, "error": slErr.Error()})
 									}
 								}
 								eng.SetInPosition(true)
@@ -377,6 +444,13 @@ func (tb *TradingBot) runOIOptionsBotLoop(loc *time.Location) {
 									"spot":    spotLTP,
 									"live":    idxCfg.OIIsLive,
 								})
+							} else {
+								tb.logger.Error("[OI_BREAKOUT] Entry order failed after max retries", map[string]interface{}{
+									"index":   spec.Name,
+									"symbol":  sel.OptionSymbol,
+									"retries": optionsExec.GetMaxOrderRetries(),
+									"error":   ordErr.Error(),
+								})
 							}
 						}
 					}
@@ -384,9 +458,15 @@ func (tb *TradingBot) runOIOptionsBotLoop(loc *time.Location) {
 
 				// 2. Monitor active position with Spot ±25-pt SL & Gann Square-of-9 trailing
 				pos := mgr.GetActivePosition()
-				if pos == nil {
+				if pos == nil || pos.ExitFailed {
 					continue
 				}
+				retries := idxCfg.OIMaxOrderRetries
+				if retries <= 0 && tb.cfg != nil {
+					retries = tb.cfg.Options.OIMaxOrderRetries
+				}
+				optionsExec.SetMaxOrderRetries(retries)
+
 				optLTP := pos.LatestPremium
 				if tb.kiteClient != nil {
 					optKey := pos.Exchange + ":" + pos.OptionSymbol
@@ -401,11 +481,20 @@ func (tb *TradingBot) runOIOptionsBotLoop(loc *time.Location) {
 				switch act {
 				case "PARTIAL_BOOK_GANN":
 					if exitQty > 0 {
+						if idxCfg.OIIsLive && pos.SLOrderID != "" {
+							_ = optionsExec.CancelOptionOrder(pos.SLOrderID)
+							mgr.SetSLOrderID("")
+						}
 						_, fillPx, err := optionsExec.ExecuteOptionOrder(pos.OptionSymbol, "SELL", exitQty, optLTP, pos.Exchange, idxCfg.OIIsLive)
 						if err == nil && tb.db != nil {
 							if pos.TradeID > 0 {
 								if updated := mgr.GetActivePosition(); updated != nil {
 									_ = tb.db.UpdateTradeQuantity(tb.ctx, pos.TradeID, updated.RemainingQty)
+									if idxCfg.OIIsLive && updated.OptionSL > 0 {
+										if slOrdID, slErr := optionsExec.PlaceOptionBuySLOrder(pos.OptionSymbol, updated.RemainingQty, updated.OptionSL, pos.Exchange, true); slErr == nil && slOrdID != "" {
+											mgr.SetSLOrderID(slOrdID)
+										}
+									}
 								}
 							}
 							pnl := (fillPx - pos.EntryPremium) * float64(exitQty)
@@ -418,7 +507,26 @@ func (tb *TradingBot) runOIOptionsBotLoop(loc *time.Location) {
 					}
 				case "EXIT_SPOT_SL", "EXIT_OPTION_SL", "EXIT_GANN_TARGET", "EXIT_TIME_STOP", "EXIT_EOD":
 					if exitQty > 0 {
-						_, fillPx, err := optionsExec.ExecuteOptionOrder(pos.OptionSymbol, "SELL", exitQty, optLTP, pos.Exchange, idxCfg.OIIsLive)
+						alreadyClosedByBrokerSL := false
+						fillPx := optLTP
+						if idxCfg.OIIsLive && pos.SLOrderID != "" && tb.kiteClient != nil {
+							if hist, hErr := tb.kiteClient.GetOrderHistory(pos.SLOrderID); hErr == nil && len(hist) > 0 {
+								latest := hist[len(hist)-1]
+								if strings.ToUpper(latest.Status) == "COMPLETE" {
+									alreadyClosedByBrokerSL = true
+									if latest.AveragePrice > 0 {
+										fillPx = latest.AveragePrice
+									}
+								}
+							}
+							if !alreadyClosedByBrokerSL {
+								_ = optionsExec.CancelOptionOrder(pos.SLOrderID)
+							}
+						}
+						var err error
+						if !alreadyClosedByBrokerSL {
+							_, fillPx, err = optionsExec.ExecuteOptionOrder(pos.OptionSymbol, "SELL", exitQty, optLTP, pos.Exchange, idxCfg.OIIsLive)
+						}
 						if err == nil {
 							pnl := mgr.ClosePosition(fillPx)
 							eng.SetInPosition(false)
@@ -433,6 +541,15 @@ func (tb *TradingBot) runOIOptionsBotLoop(loc *time.Location) {
 								"action": act,
 								"reason": reason,
 								"pnl":    pnl,
+							})
+						} else {
+							mgr.MarkExitFailed(true)
+							tb.logger.Error("[OI_BREAKOUT] Exit order failed after max retries; halting auto-retry for position", map[string]interface{}{
+								"index":   spec.Name,
+								"symbol":  pos.OptionSymbol,
+								"action":  act,
+								"retries": optionsExec.GetMaxOrderRetries(),
+								"error":   err.Error(),
 							})
 						}
 					}

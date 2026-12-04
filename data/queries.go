@@ -1519,12 +1519,16 @@ func (d *Database) GetTradeExpiryDate(ctx context.Context, tradeID int64) (strin
 }
 
 // GetActiveOptionsTradeForIndex looks up any unclosed LIVE trade for an index prefix created today
-func (d *Database) GetActiveOptionsTradeForIndex(ctx context.Context, cleanPrefix string) (int64, string, int, float64, time.Time, string, error) {
+// GetActiveOptionsTradeByStrategy retrieves the latest LIVE trade for an index and strategy today.
+func (d *Database) GetActiveOptionsTradeByStrategy(ctx context.Context, cleanPrefix, strategy string) (int64, string, int, float64, time.Time, string, error) {
+	if d == nil || d.conn == nil {
+		return 0, "", 0, 0, time.Time{}, "", fmt.Errorf("database connection is nil")
+	}
 	query := `
 		SELECT id, symbol, quantity, entry_price, entry_time, COALESCE(expiry_date::text, '')
 		FROM trades
-		WHERE strategy = 'OPTIONS_SUPERTREND' 
-		  AND symbol LIKE $1 || '%' 
+		WHERE strategy = $1
+		  AND symbol LIKE $2 || '%'
 		  AND status = 'LIVE'
 		  AND created_at >= CURRENT_DATE
 		ORDER BY id DESC
@@ -1536,8 +1540,12 @@ func (d *Database) GetActiveOptionsTradeForIndex(ctx context.Context, cleanPrefi
 	var entryPrice float64
 	var entryTime time.Time
 	var expDate string
-	err := d.conn.QueryRowContext(ctx, query, cleanPrefix).Scan(&id, &sym, &qty, &entryPrice, &entryTime, &expDate)
+	err := d.conn.QueryRowContext(ctx, query, strategy, cleanPrefix).Scan(&id, &sym, &qty, &entryPrice, &entryTime, &expDate)
 	return id, sym, qty, entryPrice, entryTime, expDate, err
+}
+
+func (d *Database) GetActiveOptionsTradeForIndex(ctx context.Context, cleanPrefix string) (int64, string, int, float64, time.Time, string, error) {
+	return d.GetActiveOptionsTradeByStrategy(ctx, cleanPrefix, "OPTIONS_SUPERTREND")
 }
 
 // CleanupDuplicateLiveTrades marks older duplicate LIVE trades as REPLACED_ON_RESTART
@@ -1614,10 +1622,20 @@ type OptionsIndexConfig struct {
 	OIGannTargetLevel       int       `json:"oi_gann_target_level"`
 	OIGannPartialPct        float64   `json:"oi_gann_partial_pct"`
 	OISLPct                 float64   `json:"oi_sl_pct"`
-	OITimeStopMin           int       `json:"oi_time_stop_min"`
-	OIReentryCooldownCandles int      `json:"oi_reentry_cooldown_candles"`
-	CreatedAt               time.Time `json:"created_at"`
-	UpdatedAt               time.Time `json:"updated_at"`
+	OITimeStopMin            int       `json:"oi_time_stop_min"`
+	OIReentryCooldownCandles int       `json:"oi_reentry_cooldown_candles"`
+	MaxOrderRetries          int       `json:"max_order_retries"`
+	OIBaseLotSize            int       `json:"oi_base_lot_size"`
+	OIMaxTradesPerDay        int       `json:"oi_max_trades_per_day"`
+	OIExpiryType             string    `json:"oi_expiry_type"`
+	OINextMonthDays          int       `json:"oi_next_month_days"`
+	OITradeStartTime         string    `json:"oi_trade_start_time"`
+	OILastNewTradeTime       string    `json:"oi_last_new_trade_time"`
+	OIAutoSquareOffTime      string    `json:"oi_auto_square_off_time"`
+	OILimitBufferPct         float64   `json:"oi_limit_buffer_pct"`
+	OIMaxOrderRetries        int       `json:"oi_max_order_retries"`
+	CreatedAt                time.Time `json:"created_at"`
+	UpdatedAt                time.Time `json:"updated_at"`
 }
 
 const optionsIndexConfigSelectCols = `
@@ -1657,6 +1675,16 @@ const optionsIndexConfigSelectCols = `
 	COALESCE(oi_sl_pct, 30.0),
 	COALESCE(oi_time_stop_min, 30),
 	COALESCE(oi_reentry_cooldown_candles, 5),
+	COALESCE(max_order_retries, 10),
+	COALESCE(oi_base_lot_size, 0),
+	COALESCE(oi_max_trades_per_day, 4),
+	COALESCE(oi_expiry_type, 'WEEKLY'),
+	COALESCE(oi_next_month_days, 7),
+	COALESCE(oi_trade_start_time, '09:18:00'),
+	COALESCE(oi_last_new_trade_time, '14:45:00'),
+	COALESCE(oi_auto_square_off_time, '15:15:00'),
+	COALESCE(oi_limit_buffer_pct, 5.0),
+	COALESCE(oi_max_order_retries, 10),
 	created_at, updated_at`
 
 func scanOptionsIndexConfig(row interface{ Scan(dest ...interface{}) error }) (OptionsIndexConfig, error) {
@@ -1678,6 +1706,9 @@ func scanOptionsIndexConfig(row interface{ Scan(dest ...interface{}) error }) (O
 		&cfg.OICEBMaxBreakout, &cfg.OICEBRetestWindow, &cfg.OICEBMinBodyPct,
 		&cfg.OISpotSLPoints, &cfg.OIGannTargetLevel, &cfg.OIGannPartialPct, &cfg.OISLPct,
 		&cfg.OITimeStopMin, &cfg.OIReentryCooldownCandles,
+		&cfg.MaxOrderRetries, &cfg.OIBaseLotSize, &cfg.OIMaxTradesPerDay, &cfg.OIExpiryType,
+		&cfg.OINextMonthDays, &cfg.OITradeStartTime, &cfg.OILastNewTradeTime, &cfg.OIAutoSquareOffTime,
+		&cfg.OILimitBufferPct, &cfg.OIMaxOrderRetries,
 		&cfg.CreatedAt, &cfg.UpdatedAt,
 	)
 	return cfg, err
@@ -1753,6 +1784,9 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 			oi_ce_b_max_breakout, oi_ce_b_retest_window, oi_ce_b_min_body_pct,
 			oi_spot_sl_points, oi_gann_target_level, oi_gann_partial_pct, oi_sl_pct,
 			oi_time_stop_min, oi_reentry_cooldown_candles,
+			max_order_retries, oi_base_lot_size, oi_max_trades_per_day, oi_expiry_type,
+			oi_next_month_days, oi_trade_start_time, oi_last_new_trade_time, oi_auto_square_off_time,
+			oi_limit_buffer_pct, oi_max_order_retries,
 			updated_at
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
@@ -1760,7 +1794,8 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 			$21, $22, $23, $24, $25, $26, $27, $28, $29, $30,
 			$31, $32, $33, $34, $35, $36, $37, $38, $39, $40,
 			$41, $42, $43, $44, $45, $46, $47, $48, $49, $50,
-			$51, $52, $53, $54, NOW()
+			$51, $52, $53, $54, $55, $56, $57, $58, $59, $60,
+			$61, $62, $63, $64, NOW()
 		)
 		ON CONFLICT (index_symbol) DO UPDATE SET
 			is_active = EXCLUDED.is_active,
@@ -1816,6 +1851,16 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 			oi_sl_pct = EXCLUDED.oi_sl_pct,
 			oi_time_stop_min = EXCLUDED.oi_time_stop_min,
 			oi_reentry_cooldown_candles = EXCLUDED.oi_reentry_cooldown_candles,
+			max_order_retries = EXCLUDED.max_order_retries,
+			oi_base_lot_size = EXCLUDED.oi_base_lot_size,
+			oi_max_trades_per_day = EXCLUDED.oi_max_trades_per_day,
+			oi_expiry_type = EXCLUDED.oi_expiry_type,
+			oi_next_month_days = EXCLUDED.oi_next_month_days,
+			oi_trade_start_time = EXCLUDED.oi_trade_start_time,
+			oi_last_new_trade_time = EXCLUDED.oi_last_new_trade_time,
+			oi_auto_square_off_time = EXCLUDED.oi_auto_square_off_time,
+			oi_limit_buffer_pct = EXCLUDED.oi_limit_buffer_pct,
+			oi_max_order_retries = EXCLUDED.oi_max_order_retries,
 			updated_at = NOW()
 	`
 	stmt, err := tx.PrepareContext(ctx, query)
@@ -1901,6 +1946,33 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 		if cfg.OISLPct <= 0 {
 			cfg.OISLPct = 30.0
 		}
+		if cfg.MaxOrderRetries <= 0 || cfg.MaxOrderRetries > 10 {
+			cfg.MaxOrderRetries = 10
+		}
+		if cfg.OIMaxTradesPerDay <= 0 {
+			cfg.OIMaxTradesPerDay = 4
+		}
+		if cfg.OIExpiryType == "" {
+			cfg.OIExpiryType = "WEEKLY"
+		}
+		if cfg.OINextMonthDays <= 0 {
+			cfg.OINextMonthDays = 7
+		}
+		if cfg.OITradeStartTime == "" {
+			cfg.OITradeStartTime = "09:18:00"
+		}
+		if cfg.OILastNewTradeTime == "" {
+			cfg.OILastNewTradeTime = "14:45:00"
+		}
+		if cfg.OIAutoSquareOffTime == "" {
+			cfg.OIAutoSquareOffTime = "15:15:00"
+		}
+		if cfg.OILimitBufferPct <= 0 {
+			cfg.OILimitBufferPct = 5.0
+		}
+		if cfg.OIMaxOrderRetries <= 0 || cfg.OIMaxOrderRetries > 10 {
+			cfg.OIMaxOrderRetries = 10
+		}
 		spec, _ := ResolveIndexSpec(cfg.IndexSymbol)
 		if _, err := stmt.ExecContext(ctx,
 			spec.Name, cfg.IsActive, cfg.IsLive, cfg.BaseLotSize, cfg.MaxMultiplier, cfg.MultiplierOnReversal,
@@ -1919,6 +1991,9 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 			cfg.OICEBMaxBreakout, cfg.OICEBRetestWindow, cfg.OICEBMinBodyPct,
 			cfg.OISpotSLPoints, cfg.OIGannTargetLevel, cfg.OIGannPartialPct, cfg.OISLPct,
 			cfg.OITimeStopMin, cfg.OIReentryCooldownCandles,
+			cfg.MaxOrderRetries, cfg.OIBaseLotSize, cfg.OIMaxTradesPerDay, cfg.OIExpiryType,
+			cfg.OINextMonthDays, cfg.OITradeStartTime, cfg.OILastNewTradeTime, cfg.OIAutoSquareOffTime,
+			cfg.OILimitBufferPct, cfg.OIMaxOrderRetries,
 		); err != nil {
 			return fmt.Errorf("failed to save options config for %s: %w", cfg.IndexSymbol, err)
 		}
@@ -1935,15 +2010,20 @@ func (d *Database) SaveOptionsIndexConfig(ctx context.Context, cfg *OptionsIndex
 	return d.SaveOptionsIndexConfigsBatch(ctx, []OptionsIndexConfig{*cfg})
 }
 
-// GetOptionsTodayTradesCountForIndex returns the count of options trades for an index today
-func (d *Database) GetOptionsTodayTradesCountForIndex(ctx context.Context, startOfDay time.Time, prefix string) (int, error) {
+// GetOptionsTodayTradesCountByStrategy returns the count of options trades for an index and strategy today.
+func (d *Database) GetOptionsTodayTradesCountByStrategy(ctx context.Context, startOfDay time.Time, prefix, strategy string) (int, error) {
 	if d == nil || d.conn == nil {
 		return 0, fmt.Errorf("database connection is nil")
 	}
 	var count int
-	query := "SELECT COUNT(*) FROM trades WHERE created_at >= $1 AND strategy = 'OPTIONS_SUPERTREND' AND symbol LIKE $2"
-	err := d.conn.QueryRowContext(ctx, query, startOfDay, prefix+"%").Scan(&count)
+	query := "SELECT COUNT(*) FROM trades WHERE created_at >= $1 AND strategy = $2 AND symbol LIKE $3"
+	err := d.conn.QueryRowContext(ctx, query, startOfDay, strategy, prefix+"%").Scan(&count)
 	return count, err
+}
+
+// GetOptionsTodayTradesCountForIndex returns the count of OPTIONS_SUPERTREND trades for an index today.
+func (d *Database) GetOptionsTodayTradesCountForIndex(ctx context.Context, startOfDay time.Time, prefix string) (int, error) {
+	return d.GetOptionsTodayTradesCountByStrategy(ctx, startOfDay, prefix, "OPTIONS_SUPERTREND")
 }
 
 // GetAllSystemConfigs retrieves all system configurations grouped by category
