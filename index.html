@@ -1542,7 +1542,7 @@
             border: 1px solid var(--border-color);
             border-radius: 8px;
             padding: 1rem 1.25rem;
-            display: block;
+            display: none;
         }
 
         body.light-theme .ifp-playbook {
@@ -9899,7 +9899,7 @@
 
                                     <!-- ℹ️ Live Feed Strategy & Trade Decision Playbook Card -->
                                     <div id="ifp-playbook-live-feed"
-                                        style="background: linear-gradient(135deg, rgba(249,115,22,0.06), rgba(37,99,235,0.06)); border: 1px solid rgba(249,115,22,0.3); border-radius: 8px; padding: 1rem 1.25rem; display: block;">
+                                        style="background: linear-gradient(135deg, rgba(249,115,22,0.06), rgba(37,99,235,0.06)); border: 1px solid rgba(249,115,22,0.3); border-radius: 8px; padding: 1rem 1.25rem; display: none;">
                                         <div
                                             style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 0.5rem;">
                                             <div style="display: flex; align-items: center; gap: 0.5rem;">
@@ -10146,7 +10146,7 @@
 
                                     <!-- ℹ️ Volume Surge Strategy & Trade Decision Playbook Card -->
                                     <div id="ifp-playbook-volume-surge"
-                                        style="background: linear-gradient(135deg, rgba(249,115,22,0.06), rgba(16,185,129,0.06)); border: 1px solid rgba(249,115,22,0.3); border-radius: 8px; padding: 1rem 1.25rem; display: block;">
+                                        style="background: linear-gradient(135deg, rgba(249,115,22,0.06), rgba(16,185,129,0.06)); border: 1px solid rgba(249,115,22,0.3); border-radius: 8px; padding: 1rem 1.25rem; display: none;">
                                         <div
                                             style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 0.5rem;">
                                             <div style="display: flex; align-items: center; gap: 0.5rem;">
@@ -10458,7 +10458,7 @@
                                     </div>
 
                                     <!-- ℹ️ 20-Year Option Seller Playbook Card -->
-                                    <div id="ifp-playbook-fo-matrix" class="ifp-playbook">
+                                    <div id="ifp-playbook-fo-matrix" class="ifp-playbook" style="display: none;">
                                         <div
                                             style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.85rem; border-bottom: 1px solid var(--border-color); padding-bottom: 0.6rem; flex-wrap: wrap; gap: 0.5rem;">
                                             <div style="display: flex; align-items: center; gap: 0.5rem;">
@@ -17198,7 +17198,7 @@
                     <tr style="border-bottom: 1px solid rgba(255,255,255,0.05); transition: background 0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.02)'" onmouseout="this.style.background='transparent'">
                         <td style="padding: 8px 6px; font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-muted); white-space:nowrap;">${timeStr}</td>
                         <td style="padding: 8px 6px;">
-                            <div onclick="selectStock('${rec.tradingsymbol}', '5m')" title="Open 5m Chart for ${rec.tradingsymbol}" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;" onmouseover="this.querySelector('strong').style.color='#38bdf8'; this.querySelector('strong').style.textDecoration='underline';" onmouseout="this.querySelector('strong').style.color='var(--text-primary)'; this.querySelector('strong').style.textDecoration='none';">
+                            <div onclick="selectStock('${rec.tradingsymbol}', getDefaultTimeframe('footprints'))" title="Open Chart for ${rec.tradingsymbol}" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;" onmouseover="this.querySelector('strong').style.color='#38bdf8'; this.querySelector('strong').style.textDecoration='underline';" onmouseout="this.querySelector('strong').style.color='var(--text-primary)'; this.querySelector('strong').style.textDecoration='none';">
                                 <strong style="color: var(--text-primary); font-size: 0.78rem; transition:color 0.15s;">${rec.tradingsymbol}</strong>
                                 <i class="fas fa-chart-line" style="font-size:0.65rem; color:#38bdf8;" title="5m Chart"></i>
                                 <span style="font-size:0.6rem; font-weight:800; padding:1px 4px; border-radius:3px; background:rgba(249,115,22,0.18); color:#fb923c; border:1px solid rgba(249,115,22,0.4);">IFP</span>
@@ -17491,7 +17491,7 @@
                 return `
                     <tr style="border-bottom: 1px solid rgba(255,255,255,0.03); transition: background 0.15s;" onmouseover="this.style.background='rgba(255,255,255,0.02)'" onmouseout="this.style.background='transparent'">
                         <td style="padding: 8px 6px;">
-                            <div onclick="selectStock('${r.symbol}', '5m')" title="Open 5m Chart for ${r.symbol}" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;" onmouseover="this.querySelector('strong').style.color='#38bdf8'; this.querySelector('strong').style.textDecoration='underline';" onmouseout="this.querySelector('strong').style.color='var(--text-primary)'; this.querySelector('strong').style.textDecoration='none';">
+                            <div onclick="selectStock('${r.symbol}', getDefaultTimeframe('footprints'))" title="Open Chart for ${r.symbol}" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;" onmouseover="this.querySelector('strong').style.color='#38bdf8'; this.querySelector('strong').style.textDecoration='underline';" onmouseout="this.querySelector('strong').style.color='var(--text-primary)'; this.querySelector('strong').style.textDecoration='none';">
                                 <strong style="color: var(--text-primary); font-size: 0.78rem;">${r.symbol}</strong>
                                 <i class="fas fa-chart-line" style="font-size:0.65rem; color:#38bdf8;" title="5m Chart"></i>
                             </div>
@@ -18033,7 +18033,7 @@
                 return `
                     <tr style="border-bottom: 1px solid var(--border-color); transition: background 0.15s;" onmouseover="this.style.background='var(--table-row-hover)'" onmouseout="this.style.background='transparent'">
                         <td style="padding: 8px 6px;">
-                            <div onclick="selectStock('${r.symbol}', '5m')" title="Open 5m Chart for ${r.symbol}" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;" onmouseover="this.querySelector('strong').style.color='#0284c7'; this.querySelector('strong').style.textDecoration='underline';" onmouseout="this.querySelector('strong').style.color='var(--text-primary)'; this.querySelector('strong').style.textDecoration='none';">
+                            <div onclick="selectStock('${r.symbol}', getDefaultTimeframe('footprints'))" title="Open Chart for ${r.symbol}" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;" onmouseover="this.querySelector('strong').style.color='#0284c7'; this.querySelector('strong').style.textDecoration='underline';" onmouseout="this.querySelector('strong').style.color='var(--text-primary)'; this.querySelector('strong').style.textDecoration='none';">
                                 <strong style="color: var(--text-primary); font-size: 0.78rem;">${r.symbol}</strong>
                                 ${(r.segment === 'INDEX' || ['NIFTY 50', 'NIFTY BANK', 'BSE SENSEX', 'FINNIFTY', 'MIDCPNIFTY'].includes(r.symbol)) ? '<span style="font-size:0.6rem; font-weight:800; padding:1px 4px; border-radius:3px; background:rgba(168,85,247,0.18); color:#c084fc; border:1px solid rgba(168,85,247,0.35);">INDEX</span>' : ''}
                                 <i class="fas fa-chart-line" style="font-size:0.65rem; color:#0284c7;" title="5m Chart"></i>
