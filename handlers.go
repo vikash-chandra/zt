@@ -4161,18 +4161,48 @@ func (tb *TradingBot) handleOptionsSuperTrends(w http.ResponseWriter, r *http.Re
 	st3Period := tb.cfg.Options.SuperTrendST3Period
 	st3Multiplier := tb.cfg.Options.SuperTrendST3Factor
 	stCutoffTime := tb.cfg.Options.SuperTrendCutoffTime
-	if tb.db != nil {
+	if tb.db != nil && isKnownIndex && spec.Name != "" {
 		if dbOptCfg, err := tb.db.GetOptionsIndexConfig(tb.ctx, spec.Name); err == nil && dbOptCfg != nil {
-			st1Period = dbOptCfg.ST1Period
-			st1Multiplier = dbOptCfg.ST1Multiplier
-			st2Period = dbOptCfg.ST2Period
-			st2Multiplier = dbOptCfg.ST2Multiplier
-			st3Period = dbOptCfg.ST3Period
-			st3Multiplier = dbOptCfg.ST3Multiplier
+			if dbOptCfg.ST1Period > 0 {
+				st1Period = dbOptCfg.ST1Period
+			}
+			if dbOptCfg.ST1Multiplier > 0 {
+				st1Multiplier = dbOptCfg.ST1Multiplier
+			}
+			if dbOptCfg.ST2Period > 0 {
+				st2Period = dbOptCfg.ST2Period
+			}
+			if dbOptCfg.ST2Multiplier > 0 {
+				st2Multiplier = dbOptCfg.ST2Multiplier
+			}
+			if dbOptCfg.ST3Period > 0 {
+				st3Period = dbOptCfg.ST3Period
+			}
+			if dbOptCfg.ST3Multiplier > 0 {
+				st3Multiplier = dbOptCfg.ST3Multiplier
+			}
 			if dbOptCfg.SuperTrendCutoffTime != "" {
 				stCutoffTime = dbOptCfg.SuperTrendCutoffTime
 			}
 		}
+	}
+	if st1Period <= 0 {
+		st1Period = 10
+	}
+	if st1Multiplier <= 0 {
+		st1Multiplier = 4.0
+	}
+	if st2Period <= 0 {
+		st2Period = 7
+	}
+	if st2Multiplier <= 0 {
+		st2Multiplier = 3.0
+	}
+	if st3Period <= 0 {
+		st3Period = 7
+	}
+	if st3Multiplier <= 0 {
+		st3Multiplier = 2.0
 	}
 
 	// Standardization: Clean, deduplicate and filter post-cutoff candles on 5m to ensure 100% parity across Graph, Audit, and Live Bot

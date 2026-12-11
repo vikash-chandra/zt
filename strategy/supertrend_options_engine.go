@@ -140,7 +140,7 @@ func calculateSingleSuperTrendSeries(candles []data.Candle, period int, multipli
 	if n == 0 {
 		return results
 	}
-	if n < period {
+	if period <= 0 || n < period {
 		for i := 0; i < n; i++ {
 			results[i] = SuperTrendValue{
 				Upper:     candles[i].High,
