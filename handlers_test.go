@@ -516,4 +516,45 @@ func TestDailyWatchlistsHistoryDateIsolation(t *testing.T) {
 	}
 }
 
+func TestHandleConfigSavePreservesUIPrefsJSON(t *testing.T) {
+	logger, _ := monitoring.NewLogger("info")
+	bot := &TradingBot{
+		cfg:    &config.Settings{},
+		ctx:    context.Background(),
+		logger: logger,
+	}
+
+	payload := `{
+		"system_configs": {
+			"UI_PREFS": {
+				"notifications_enabled": "false",
+				"tab_tf_config_json": "{\"left_panel\":\"5m\",\"options-bot\":\"5m\",\"options-bot:oi\":\"1m\",\"dow-positional\":\"1d\"}"
+			}
+		}
+	}`
+	req := httptest.NewRequest(http.MethodPost, "/api/config/save", strings.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	bot.handleConfigSave(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d: %s", w.Code, w.Body.String())
+	}
+
+	bot.sysConfigsMutex.RLock()
+	uiPrefs := bot.sysConfigs["UI_PREFS"]
+	bot.sysConfigsMutex.RUnlock()
+
+	if uiPrefs["notifications_enabled"] != "false" {
+		t.Fatalf("expected notifications_enabled=false, got %q", uiPrefs["notifications_enabled"])
+	}
+	var parsed map[string]string
+	if err := json.Unmarshal([]byte(uiPrefs["tab_tf_config_json"]), &parsed); err != nil {
+		t.Fatalf("tab_tf_config_json was corrupted or invalid JSON: %v (raw=%q)", err, uiPrefs["tab_tf_config_json"])
+	}
+	if parsed["options-bot:oi"] != "1m" || parsed["dow-positional"] != "1d" {
+		t.Fatalf("unexpected normalized timeframes: %+v", parsed)
+	}
+}
+
 

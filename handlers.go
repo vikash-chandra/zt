@@ -2018,6 +2018,15 @@ func (tb *TradingBot) handleConfigAll(w http.ResponseWriter, r *http.Request) {
 		tb.logger.Error("Failed to fetch system configs", map[string]interface{}{"error": err.Error()})
 		sysConfigs = make(map[string]map[string]string)
 	}
+	if sysConfigs["UI_PREFS"] == nil {
+		sysConfigs["UI_PREFS"] = make(map[string]string)
+	}
+	if sysConfigs["UI_PREFS"]["notifications_enabled"] == "" {
+		sysConfigs["UI_PREFS"]["notifications_enabled"] = "true"
+	}
+	if sysConfigs["UI_PREFS"]["tab_tf_config_json"] == "" {
+		sysConfigs["UI_PREFS"]["tab_tf_config_json"] = `{"left_panel":"5m","options-bot":"5m","options-bot:st":"5m","options-bot:oi":"1m","indexoi":"5m","expected-move":"5m","footprints":"5m","quant-scanner":"1D","dow-positional":"1D","daily":"5m","live-positions":"5m","analytics":"1D","selections":"1D","brokerage":"1D"}`
+	}
 
 	// 3. Time Gate calculation
 	nowIST := time.Now().In(data.ISTLocation)
@@ -2184,7 +2193,18 @@ func (tb *TradingBot) handleConfigSave(w http.ResponseWriter, r *http.Request) {
 	if len(req.SystemConfigs) > 0 {
 		for _, kv := range req.SystemConfigs {
 			for k, v := range kv {
-				if strings.Contains(k, "timeframe") {
+				trimmed := strings.TrimSpace(v)
+				if k == "tab_tf_config_json" && strings.HasPrefix(trimmed, "{") {
+					var tfMap map[string]string
+					if err := json.Unmarshal([]byte(trimmed), &tfMap); err == nil {
+						for tk, tv := range tfMap {
+							tfMap[tk] = data.NormalizeCandleTimeframe(tv)
+						}
+						if normBytes, err := json.Marshal(tfMap); err == nil {
+							kv[k] = string(normBytes)
+						}
+					}
+				} else if strings.Contains(k, "timeframe") && !strings.HasPrefix(trimmed, "{") {
 					kv[k] = data.NormalizeCandleTimeframe(v)
 				} else if data.IsClockTimeConfigKey(k) {
 					kv[k] = data.NormalizeTimeHHMMSS(v)
@@ -3999,18 +4019,40 @@ func (tb *TradingBot) handleOptionsSuperTrends(w http.ResponseWriter, r *http.Re
 	}
 
 	isOptionContract := data.IsOptionSymbol(symbol)
-	spec, _ := data.ResolveIndexSpec(symbol)
+	spec, isKnownIndex := data.ResolveIndexSpec(symbol)
 	token := int64(0)
 	if isOptionContract && tb.securityMaster != nil {
 		if optTok, err := tb.securityMaster.GetInstrumentToken(symbol); err == nil && optTok > 0 {
 			token = optTok
 		}
 	}
+	if token <= 0 && !isKnownIndex && !isOptionContract {
+		token = tb.resolveSymbolToken(tb.ctx, symbol)
+	}
 	if token <= 0 {
 		token = spec.SpotToken
 	}
 	if token <= 0 {
 		token = 256265
+	}
+
+	tfParam := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("timeframe")))
+	if tfParam == "" {
+		tfParam = strings.ToLower(strings.TrimSpace(r.URL.Query().Get("tf")))
+	}
+	tableName := "candles_5m"
+	kiteInterval := "5minute"
+	histTf := "5m"
+	is1d := tfParam == "1d" || tfParam == "day" || tfParam == "daily" || tfParam == "1day" || tfParam == "d"
+	is1m := tfParam == "1m" || tfParam == "1min" || tfParam == "1minute" || tfParam == "1"
+	if is1d {
+		tableName = "candles_1d"
+		kiteInterval = "day"
+		histTf = "1D"
+	} else if is1m {
+		tableName = "candles_1m"
+		kiteInterval = "minute"
+		histTf = "1m"
 	}
 
 	beforeStr := strings.TrimSpace(r.URL.Query().Get("before"))
@@ -4045,13 +4087,16 @@ func (tb *TradingBot) handleOptionsSuperTrends(w http.ResponseWriter, r *http.Re
 	if !beforeTime.IsZero() {
 		// Fetch limit + 120 prior candles so SuperTrend ATR smoothing and EMAs warm up with 100% precision
 		warmupLimit := limit + 120
-		rawCandles, qErr := tb.db.GetCandlesBefore(tb.ctx, "candles_5m", token, beforeTime, warmupLimit)
+		rawCandles, qErr := tb.db.GetCandlesBefore(tb.ctx, tableName, token, beforeTime, warmupLimit)
 		if (qErr != nil || len(rawCandles) < limit) && tb.kiteClient != nil {
 			histEnd := beforeTime.Add(-time.Second)
 			histStart := histEnd.AddDate(0, 0, -10)
-			if apiCandles, apiErr := tb.kiteClient.GetHistoricalData(int(token), "5minute", histStart, histEnd, false, false); apiErr == nil && len(apiCandles) > 0 {
-				_ = tb.db.SaveHistoricalCandles(tb.ctx, token, apiCandles, "candles_5m")
-				if reQueried, rErr := tb.db.GetCandlesBefore(tb.ctx, "candles_5m", token, beforeTime, warmupLimit); rErr == nil && len(reQueried) > 0 {
+			if is1d {
+				histStart = histEnd.AddDate(-2, 0, 0)
+			}
+			if apiCandles, apiErr := tb.kiteClient.GetHistoricalData(int(token), kiteInterval, histStart, histEnd, false, false); apiErr == nil && len(apiCandles) > 0 {
+				_ = tb.db.SaveHistoricalCandles(tb.ctx, token, apiCandles, tableName)
+				if reQueried, rErr := tb.db.GetCandlesBefore(tb.ctx, tableName, token, beforeTime, warmupLimit); rErr == nil && len(reQueried) > 0 {
 					rawCandles = reQueried
 				}
 			}
@@ -4070,28 +4115,39 @@ func (tb *TradingBot) handleOptionsSuperTrends(w http.ResponseWriter, r *http.Re
 	} else {
 		dateParam := strings.TrimSpace(r.URL.Query().Get("date"))
 		todayStr := data.GetEffectiveTradingDate(time.Now())
-		if dateParam != "" && dateParam != todayStr {
-			candles, err = tb.db.GetCandlesWithHistory(tb.ctx, token, dateParam, "5m", 150)
+		if dateParam != "" && dateParam != todayStr && !is1d {
+			candles, err = tb.db.GetCandlesWithHistory(tb.ctx, token, dateParam, histTf, 150)
 		} else {
-			candles, err = tb.db.GetLastNCandles("candles_5m", token, limit)
+			candles, err = tb.db.GetLastNCandles(tableName, token, limit)
 		}
 		if (err != nil || len(candles) == 0) && tb.kiteClient != nil {
-			if isOptionContract {
+			if isOptionContract && histTf == "5m" {
 				tb.ensureContractHistoricalData(token, symbol, dateParam)
-			} else {
+			} else if isKnownIndex && histTf == "5m" {
 				tb.ensureOptionsHistoricalData(spec.Name)
-			}
-			if dateParam != "" && dateParam != todayStr {
-				candles, _ = tb.db.GetCandlesWithHistory(tb.ctx, token, dateParam, "5m", 150)
 			} else {
-				candles, _ = tb.db.GetLastNCandles("candles_5m", token, limit)
+				histEnd := nowIST
+				histStart := histEnd.AddDate(0, 0, -10)
+				if is1d {
+					histStart = histEnd.AddDate(-2, 0, 0)
+				} else if is1m {
+					histStart = histEnd.AddDate(0, 0, -3)
+				}
+				if apiCandles, apiErr := tb.kiteClient.GetHistoricalData(int(token), kiteInterval, histStart, histEnd, false, false); apiErr == nil && len(apiCandles) > 0 {
+					_ = tb.db.SaveHistoricalCandles(tb.ctx, token, apiCandles, tableName)
+				}
 			}
-		} else if isMarketHours && len(candles) > 0 && tb.kiteClient != nil {
+			if dateParam != "" && dateParam != todayStr && !is1d {
+				candles, _ = tb.db.GetCandlesWithHistory(tb.ctx, token, dateParam, histTf, 150)
+			} else {
+				candles, _ = tb.db.GetLastNCandles(tableName, token, limit)
+			}
+		} else if isMarketHours && histTf == "5m" && len(candles) > 0 && tb.kiteClient != nil {
 			lastCandleTime := data.NormalizeToIST(candles[len(candles)-1].Time)
 			if nowIST.Sub(lastCandleTime) > 6*time.Minute {
 				if isOptionContract {
 					go tb.ensureContractHistoricalData(token, symbol, dateParam)
-				} else {
+				} else if isKnownIndex {
 					go tb.ensureOptionsHistoricalData(spec.Name)
 				}
 			}
@@ -4119,8 +4175,14 @@ func (tb *TradingBot) handleOptionsSuperTrends(w http.ResponseWriter, r *http.Re
 		}
 	}
 
-	// Standardization: Clean, deduplicate and filter post-cutoff candles to ensure 100% parity across Graph, Audit, and Live Bot
-	candles = data.CleanOptions5mCandles(candles, stCutoffTime)
+	// Standardization: Clean, deduplicate and filter post-cutoff candles on 5m to ensure 100% parity across Graph, Audit, and Live Bot
+	if histTf == "5m" {
+		candles = data.CleanOptions5mCandles(candles, stCutoffTime)
+	} else if len(candles) > 1 {
+		sort.Slice(candles, func(i, j int) bool {
+			return candles[i].Time.Before(candles[j].Time)
+		})
+	}
 
 	dateStr := r.URL.Query().Get("date")
 	nowIST = data.NowIST()

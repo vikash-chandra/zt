@@ -10683,7 +10683,7 @@
                                             <button class="btn btn-secondary" id="ifp-playbook-btn-futures-buildup"
                                                 style="padding: 0.25rem 0.65rem; font-size: 0.75rem; font-weight: 700;"
                                                 onclick="toggleIFPPlaybook('futures-buildup')"><i
-                                                    class="fas fa-book-open"></i> Hide Playbook</button>
+                                                    class="fas fa-book-open"></i> Trade Decision Playbook</button>
                                             <button class="btn btn-primary"
                                                 style="padding: 0.25rem 0.65rem; font-size: 0.75rem; font-weight: 700;"
                                                 onclick="fetchIFPFuturesBuildup()">🔄 Refresh Buildup</button>
@@ -10724,7 +10724,7 @@
                                     </div>
 
                                     <!-- ℹ️ Futures Buildup Strategy & Trade Decision Playbook Card -->
-                                    <div id="ifp-playbook-futures-buildup" class="ifp-playbook" style="display: block;">
+                                    <div id="ifp-playbook-futures-buildup" class="ifp-playbook" style="display: none;">
                                         <div
                                             style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.85rem; border-bottom: 1px solid var(--border-color); padding-bottom: 0.6rem; flex-wrap: wrap; gap: 0.5rem;">
                                             <div style="display: flex; align-items: center; gap: 0.5rem;">
@@ -13873,7 +13873,7 @@
         let st1Series = null;
         let st2Series = null;
         let st3Series = null;
-        let emaVisible = true;
+        let emaVisible = false;
         let stVisible = true;
         let pdhPriceLine = null;
         let pdlPriceLine = null;
@@ -13891,6 +13891,33 @@
         let allTradesCache = [];
         let groupedTradesCache = null;
         let expandedDays = {};
+
+        const DEFAULT_TAB_TIMEFRAMES = {
+            'left_panel': '5m',
+            'options-bot': '5m',
+            'options-bot:st': '5m',
+            'options-bot:oi': '1m',
+            'indexoi': '5m',
+            'expected-move': '5m',
+            'footprints': '5m',
+            'quant-scanner': '1D',
+            'dow-positional': '1D',
+            'daily': '5m',
+            'live-positions': '5m',
+            'analytics': '1D',
+            'selections': '1D',
+            'brokerage': '1D'
+        };
+        window.tabDefaultTimeframes = Object.assign({}, DEFAULT_TAB_TIMEFRAMES);
+        window.activeOptionsTradeSubTab = 'st';
+
+        function getDefaultTimeframe(key) {
+            let tf = (window.tabDefaultTimeframes && window.tabDefaultTimeframes[key])
+                || DEFAULT_TAB_TIMEFRAMES[key]
+                || '5m';
+            if (tf === '1d') tf = '1D';
+            return (tf === '1m' || tf === '5m' || tf === '1D') ? tf : '5m';
+        }
 
         function isIndexSymbol(name) {
             if (!name) return false;
@@ -15591,7 +15618,7 @@
                         }
 
                         watchlistHTML += `
-                            <div class="watchlist-item ${isActive}" data-symbol="${symbol}" data-strategy="${stratsLabel}" style="${displayStyle}" onclick="selectStock('${symbol}', '5m')">
+                            <div class="watchlist-item ${isActive}" data-symbol="${symbol}" data-strategy="${stratsLabel}" style="${displayStyle}" onclick="selectStock('${symbol}', getDefaultTimeframe('left_panel'))">
                                 <div class="symbol-info">
                                     <span class="sym-name">${symbol}</span>
                                     <span class="sym-token">Token: ${data.watchlist[symbol]}</span>
@@ -16534,12 +16561,12 @@
 
                 const markers = Array.from(markersMap.values());
 
-                // If this is an Index symbol on 5m timeframe, overlay Triple SuperTrends and reversal markers
-                if (isIndexSymbol(symbol) && activeTf === '5m') {
+                // Overlay Triple SuperTrends (and EMAs) whenever SuperTrend is enabled or on Index 5m
+                if (stVisible || (isIndexSymbol(symbol) && activeTf === '5m')) {
                     const optLegends = document.getElementById('chart-options-legends');
-                    if (optLegends) optLegends.style.display = 'flex';
+                    if (optLegends && isIndexSymbol(symbol)) optLegends.style.display = 'flex';
                     try {
-                        let stUrl = `/api/options/supertrends?index=${encodeURIComponent(symbol)}`;
+                        let stUrl = `/api/options/supertrends?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(activeTf)}`;
                         if (reqDate) stUrl += `&date=${encodeURIComponent(reqDate)}`;
                         if (chartEmaConfig) {
                             stUrl += `&ema_fast=${chartEmaConfig.fast || 10}&ema_slow=${chartEmaConfig.mid || 20}&ema_89=${chartEmaConfig.slow || 89}&ema_200=${chartEmaConfig.long1 || 200}&ema_300=${chartEmaConfig.long2 || 300}`;
@@ -16714,13 +16741,13 @@
                 contentPane.classList.add('active');
             }
 
-            // Use 5m candle timeframe for Options Bot (5m), Trade Summaries, and Live Positions; 1D for all other tabs
-            if (tabName === 'options-bot' || tabName === 'daily' || tabName === 'all' || tabName === 'live-positions') {
-                if (currentStockTimeframe === '1D' && typeof setChartTimeframe === 'function') {
-                    setChartTimeframe('5m');
-                }
-            } else if (currentStockTimeframe !== '1D' && typeof setChartTimeframe === 'function') {
-                setChartTimeframe('1D');
+            // Apply configured default timeframe for the active tab (and active sub-tab)
+            const tfKey = (tabName === 'options-bot')
+                ? ('options-bot:' + (window.activeOptionsTradeSubTab || 'st'))
+                : tabName;
+            const desiredTf = getDefaultTimeframe(tfKey);
+            if (desiredTf && currentStockTimeframe !== desiredTf && typeof setChartTimeframe === 'function') {
+                setChartTimeframe(desiredTf);
             }
 
             if (tabName === 'options-bot') {
@@ -20158,12 +20185,13 @@
                 toggleSidebar(false);
             }
 
-            // Render Chart for the selected Index in default 5m timeframe
-            currentStockTimeframe = '5m';
-            if (typeof updateTimeframeButtons === 'function') updateTimeframeButtons('5m');
+            // Ensure chart uses NIFTY/Index configured default timeframe (no EMA clutter on initial SuperTrend-only load)
+            const optTf = getDefaultTimeframe('options-bot:' + (window.activeOptionsTradeSubTab || 'st'));
+            currentStockTimeframe = optTf;
+            if (typeof updateTimeframeButtons === 'function') updateTimeframeButtons(optTf);
             const dateInput = document.getElementById('options-date-input');
             const targetDate = dateInput ? dateInput.value : '';
-            fetchChartData(indexName, '5m', targetDate);
+            fetchChartData(indexName, optTf, targetDate);
 
             // Refresh options bot tab stats & trade logs
             loadOptionsBotTab();
@@ -22257,6 +22285,20 @@
             }
         }
 
+        function formatISTClockNow() {
+            try {
+                return new Date().toLocaleTimeString('en-IN', {
+                    timeZone: 'Asia/Kolkata',
+                    hour12: false,
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit'
+                }) + ' IST';
+            } catch (_) {
+                return new Date().toTimeString().slice(0, 8) + ' IST';
+            }
+        }
+
         function toggleNotifications(e) {
             if (e) e.stopPropagation();
             const next = !isNotificationsEnabled();
@@ -22265,16 +22307,39 @@
             if (next && 'Notification' in window && Notification.permission === 'default') {
                 Notification.requestPermission().catch(() => { });
             }
+            // Persist notification preference to DB so it survives reloads/sessions
+            if (appConfigData) {
+                appConfigData.system_configs = appConfigData.system_configs || {};
+                appConfigData.system_configs['UI_PREFS'] = appConfigData.system_configs['UI_PREFS'] || {};
+                appConfigData.system_configs['UI_PREFS']['notifications_enabled'] = next ? 'true' : 'false';
+                fetch('/api/config/save', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ system_configs: { UI_PREFS: { notifications_enabled: next ? 'true' : 'false' } } })
+                }).catch(() => { });
+            }
+            if (!next) {
+                const stack = document.getElementById('scanner-alert-stack');
+                if (stack) {
+                    stack.style.display = 'none';
+                    stack.innerHTML = '';
+                }
+            } else if (typeof fetchScannerNotificationAlerts === 'function') {
+                ScannerNotificationState.dangerClosed = false;
+                ScannerNotificationState.warningClosed = false;
+                fetchScannerNotificationAlerts();
+            }
             if (typeof showToast === 'function') {
-                showToast(next ? 'Notifications enabled' : 'Notifications disabled', next ? 'success' : 'info');
+                showToast(`${next ? 'Notifications enabled' : 'Notifications disabled'} • ${formatISTClockNow()}`, next ? 'success' : 'info');
             }
         }
 
         window.sendTradeNotification = function (title, body) {
             if (!isNotificationsEnabled()) return;
+            const ts = formatISTClockNow();
             try {
                 if ('Notification' in window && Notification.permission === 'granted') {
-                    new Notification(title, { body: body });
+                    new Notification(`${title} [${ts}]`, { body: `[${ts}] ${body || ''}` });
                 }
             } catch (_) { }
         };
@@ -24576,6 +24641,24 @@
                 // Render System Controls Settings (Broad F&O Aggregation)
                 renderSystemControlsSettings();
 
+                // Sync Tab Default Timeframes & Notification Preference from DB UI_PREFS
+                const uiPrefs = (appConfigData.system_configs && appConfigData.system_configs['UI_PREFS']) || {};
+                if (uiPrefs.tab_tf_config_json) {
+                    try {
+                        const parsed = JSON.parse(uiPrefs.tab_tf_config_json);
+                        if (parsed && typeof parsed === 'object') {
+                            window.tabDefaultTimeframes = Object.assign({}, DEFAULT_TAB_TIMEFRAMES, parsed);
+                        }
+                    } catch (e) { }
+                }
+                if (uiPrefs.notifications_enabled === 'true' || uiPrefs.notifications_enabled === 'false') {
+                    localStorage.setItem('zt_notifications_enabled', uiPrefs.notifications_enabled);
+                    if (typeof updateNotificationMenuUI === 'function') updateNotificationMenuUI();
+                }
+                if (typeof renderTabTimeframesSettings === 'function') {
+                    renderTabTimeframesSettings();
+                }
+
             } catch (err) {
                 console.error("Failed to load settings:", err);
                 showNotification("Error loading settings: " + err.message, true);
@@ -24583,7 +24666,7 @@
         }
 
         function switchSettingsTab(tabName) {
-            const tabs = ['options', 'trading-strat', 'risk-reward', 'manual', 'brokerage', 'selection', 'sectors', 'scanner', 'restart', 'broker'];
+            const tabs = ['options', 'trading-strat', 'risk-reward', 'manual', 'brokerage', 'selection', 'sectors', 'scanner', 'timeframes', 'restart', 'broker'];
             tabs.forEach(t => {
                 const btn = document.getElementById(`settings-tab-btn-${t}`);
                 const pane = document.getElementById(`settings-pane-${t}`);
@@ -24592,6 +24675,8 @@
             });
             if (tabName === 'sectors') {
                 fetchSectorDefinitions();
+            } else if (tabName === 'timeframes' && typeof renderTabTimeframesSettings === 'function') {
+                renderTabTimeframesSettings();
             }
         }
 
@@ -24602,6 +24687,8 @@
                 btn.classList.toggle('active', btn.getAttribute('data-index') === indexSymbol);
             });
             renderActiveOptionIndexForm();
+            // Always default to the 1st sub-tab (SuperTrend) when switching between indices (e.g. NIFTY -> SENSEX)
+            switchSettingsOptStrategyTab('st', document.getElementById('settings-opt-subtab-st'));
         }
 
         function getActiveIndexConfig() {
@@ -24787,6 +24874,7 @@
 
         let activeOIOptionsIndex = 'NIFTY 50';
         function switchOptionsTradeSubTab(tab, btn) {
+            window.activeOptionsTradeSubTab = (tab === 'oi') ? 'oi' : 'st';
             const stPane = document.getElementById('opt-subpane-st');
             const oiPane = document.getElementById('opt-subpane-oi');
             const stBtn = document.getElementById('opt-subtab-btn-st');
@@ -24802,6 +24890,10 @@
                 if (oiPane) oiPane.style.display = 'none';
                 if (oiBtn) oiBtn.classList.remove('active');
                 if (stBtn) stBtn.classList.add('active');
+            }
+            const subTf = getDefaultTimeframe('options-bot:' + window.activeOptionsTradeSubTab);
+            if (subTf && currentStockTimeframe !== subTf && typeof setChartTimeframe === 'function') {
+                setChartTimeframe(subTf);
             }
         }
 
@@ -26358,6 +26450,7 @@
                 collectStockSelectionSettings();
                 collectScannerSettings();
                 collectSystemControlsSettings();
+                collectTabTimeframesSettings();
 
                 const payload = {
                     options_configs: appConfigData.options_configs,
@@ -28046,9 +28139,28 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
             }
         }
 
+        window._scannerAlertTimestamps = window._scannerAlertTimestamps || new Map();
+
+        function getAlertArrivalTime(alert) {
+            if (alert && alert.arrivedAt) return alert.arrivedAt;
+            const key = alert && alert.id ? alert.id : '';
+            if (key && window._scannerAlertTimestamps.has(key)) {
+                return window._scannerAlertTimestamps.get(key);
+            }
+            const ts = (typeof formatISTClockNow === 'function') ? formatISTClockNow() : (new Date().toTimeString().slice(0, 8) + ' IST');
+            if (key) window._scannerAlertTimestamps.set(key, ts);
+            return ts;
+        }
+
         function renderScannerAlertStack() {
             const container = document.getElementById('scanner-alert-stack');
             if (!container) return;
+
+            if (typeof isNotificationsEnabled === 'function' && !isNotificationsEnabled()) {
+                container.style.display = 'none';
+                container.innerHTML = '';
+                return;
+            }
 
             const visibleDanger = (!ScannerNotificationState.dangerClosed && ScannerNotificationState.dangerAlerts.length > 0)
                 ? ScannerNotificationState.dangerAlerts[ScannerNotificationState.dangerIndex % ScannerNotificationState.dangerAlerts.length]
@@ -28071,11 +28183,13 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                 const dTotal = ScannerNotificationState.dangerAlerts.length;
                 const dIdx = (ScannerNotificationState.dangerIndex % dTotal) + 1;
                 const safeHeadline = (visibleDanger.headline || '').replace(/"/g, '&quot;');
+                const dTime = getAlertArrivalTime(visibleDanger);
                 html += `
                 <div class="scanner-banner banner-danger" id="banner-${visibleDanger.id}">
                     <div class="scanner-banner-left">
                         <span class="scanner-banner-icon">${visibleDanger.icon || '🚨'}</span>
                         <span class="scanner-banner-badge">${visibleDanger.badge || 'BREAKING NEWS'}</span>
+                        <span style="font-size:0.688rem; opacity:0.85; font-weight:700; white-space:nowrap;">🕒 ${dTime}</span>
                         <div class="scanner-banner-content" title="${safeHeadline}">
                             <span class="scanner-banner-sym" onclick="selectStock('${visibleDanger.symbol}', '5m')">${visibleDanger.symbol}</span>
                             <span>${visibleDanger.headline}</span>
@@ -28104,11 +28218,13 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                 const wTotal = ScannerNotificationState.warningAlerts.length;
                 const wIdx = (ScannerNotificationState.warningIndex % wTotal) + 1;
                 const safeHeadline = (visibleWarning.headline || '').replace(/"/g, '&quot;');
+                const wTime = getAlertArrivalTime(visibleWarning);
                 html += `
                 <div class="scanner-banner banner-warning" id="banner-${visibleWarning.id}">
                     <div class="scanner-banner-left">
                         <span class="scanner-banner-icon">${visibleWarning.icon || '📊'}</span>
                         <span class="scanner-banner-badge">${visibleWarning.badge || '20D VOL SURGE'}</span>
+                        <span style="font-size:0.688rem; opacity:0.85; font-weight:700; white-space:nowrap;">🕒 ${wTime}</span>
                         <div class="scanner-banner-content" title="${safeHeadline}">
                             <span class="scanner-banner-sym" onclick="selectStock('${visibleWarning.symbol}', '5m')">${visibleWarning.symbol}</span>
                             <span>${visibleWarning.headline}</span>
@@ -28140,6 +28256,10 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
         }
 
         async function fetchScannerNotificationAlerts() {
+            if (typeof isNotificationsEnabled === 'function' && !isNotificationsEnabled()) {
+                renderScannerAlertStack();
+                return;
+            }
             // If both closed by the user during this session, do not fetch or re-open until reload!
             if (ScannerNotificationState.dangerClosed && ScannerNotificationState.warningClosed) {
                 return;
@@ -28280,7 +28400,9 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
         // Programmatic hook to trigger an alert banner
         window.triggerScannerAlertBanner = function (alert) {
             if (!alert || !alert.symbol) return;
+            if (typeof isNotificationsEnabled === 'function' && !isNotificationsEnabled()) return;
             alert.id = alert.id || 'custom_' + alert.symbol + '_' + Date.now();
+            alert.arrivedAt = alert.arrivedAt || getAlertArrivalTime(alert);
             if (alert.tier === 'danger') {
                 if (!ScannerNotificationState.dangerClosed) {
                     ScannerNotificationState.dangerAlerts.unshift(alert);
@@ -28318,17 +28440,62 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
             renderScannerAlertStack();
         };
 
-        window.addEventListener('DOMContentLoaded', () => {
-            loadSettingsData().catch(() => { });
+        const TAB_TF_FIELDS = [
+            { key: 'left_panel', id: 'tf-cfg-left-panel' },
+            { key: 'options-bot', id: 'tf-cfg-options-bot' },
+            { key: 'options-bot:st', id: 'tf-cfg-options-bot-st' },
+            { key: 'options-bot:oi', id: 'tf-cfg-options-bot-oi' },
+            { key: 'indexoi', id: 'tf-cfg-indexoi' },
+            { key: 'expected-move', id: 'tf-cfg-expected-move' },
+            { key: 'footprints', id: 'tf-cfg-footprints' },
+            { key: 'quant-scanner', id: 'tf-cfg-quant-scanner' },
+            { key: 'dow-positional', id: 'tf-cfg-dow-positional' },
+            { key: 'daily', id: 'tf-cfg-daily' },
+            { key: 'live-positions', id: 'tf-cfg-live-positions' },
+            { key: 'analytics', id: 'tf-cfg-analytics' },
+            { key: 'selections', id: 'tf-cfg-selections' },
+            { key: 'brokerage', id: 'tf-cfg-brokerage' }
+        ];
+
+        function renderTabTimeframesSettings() {
+            TAB_TF_FIELDS.forEach(f => {
+                const el = document.getElementById(f.id);
+                if (el) el.value = getDefaultTimeframe(f.key);
+            });
+        }
+
+        function collectTabTimeframesSettings() {
+            const map = {};
+            TAB_TF_FIELDS.forEach(f => {
+                const el = document.getElementById(f.id);
+                map[f.key] = el ? el.value : getDefaultTimeframe(f.key);
+            });
+            window.tabDefaultTimeframes = Object.assign({}, DEFAULT_TAB_TIMEFRAMES, map);
+            appConfigData.system_configs = appConfigData.system_configs || {};
+            appConfigData.system_configs['UI_PREFS'] = appConfigData.system_configs['UI_PREFS'] || {};
+            appConfigData.system_configs['UI_PREFS']['tab_tf_config_json'] = JSON.stringify(window.tabDefaultTimeframes);
+        }
+
+        window.addEventListener('DOMContentLoaded', async () => {
+            await loadSettingsData().catch(() => { });
             const dateInput = document.getElementById('options-date-input');
             if (dateInput && !dateInput.value) {
                 dateInput.value = window.ISTTime ? window.ISTTime.getEffectiveTradingDate() : new Date().toISOString().split('T')[0];
             }
-            setTimeout(() => {
-                switchConsoleTab('options-bot');
-            }, 50);
+            // Default load: NIFTY 50 selected with SuperTrend-only chart
+            stVisible = true;
+            emaVisible = false;
+            const stCb = document.getElementById('st-toggle-checkbox');
+            if (stCb) stCb.checked = true;
+            const emaCb = document.getElementById('ema-toggle-checkbox');
+            if (emaCb) emaCb.checked = false;
+            const optEmaCb = document.getElementById('opt-ema-toggle-checkbox');
+            if (optEmaCb) optEmaCb.checked = false;
 
-            // Initialize Scanner Notification Banners once on load
+            switchConsoleTab('options-bot');
+            selectOptionsIndex('NIFTY 50');
+
+            // Initialize Scanner Notification Banners if enabled
             fetchScannerNotificationAlerts();
             setInterval(fetchScannerNotificationAlerts, 45000);
         });
@@ -28507,6 +28674,11 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                         onclick="switchSettingsTab('scanner')">
                         <span class="tab-icon">📊</span>
                         <span class="tab-label">Quant Scanner</span>
+                    </button>
+                    <button class="kite-sidebar-tab" id="settings-tab-btn-timeframes"
+                        onclick="switchSettingsTab('timeframes')">
+                        <span class="tab-icon">⏱️</span>
+                        <span class="tab-label">Tab Timeframes</span>
                     </button>
 
                     <div class="kite-sidebar-group-label" style="margin-top:16px;">System & Platform</div>
@@ -31285,6 +31457,37 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                     </div>
 
                     <!-- PANE 6: BROKER & CREDENTIALS -->
+                    <!-- PANE: TAB DEFAULT TIMEFRAMES -->
+                    <div id="settings-pane-timeframes" style="display:none;">
+                        <div class="kite-pane-header">
+                            <div>
+                                <h3 class="kite-pane-title">Tab &amp; Sub-Tab Default Timeframes</h3>
+                                <p class="kite-pane-desc">Configure default chart timeframes per tab, sub-tab, and left-panel symbol click (stored as JSON in PostgreSQL).</p>
+                            </div>
+                        </div>
+                        <div class="kite-section-card" style="max-width:680px;">
+                            <div class="kite-section-title">
+                                <span>Chart Timeframe Routing</span>
+                            </div>
+                            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px;">
+                                <div class="kite-form-row"><label class="row-label">Left Panel Symbol Click</label><select id="tf-cfg-left-panel" class="kite-input"><option value="1m">1m</option><option value="5m" selected>5m</option><option value="1D">1D</option></select></div>
+                                <div class="kite-form-row"><label class="row-label">⚡ Options Trade (Default)</label><select id="tf-cfg-options-bot" class="kite-input"><option value="1m">1m</option><option value="5m" selected>5m</option><option value="1D">1D</option></select></div>
+                                <div class="kite-form-row"><label class="row-label">📈 Sub-Tab: SuperTrend (5m)</label><select id="tf-cfg-options-bot-st" class="kite-input"><option value="1m">1m</option><option value="5m" selected>5m</option><option value="1D">1D</option></select></div>
+                                <div class="kite-form-row"><label class="row-label">📊 Sub-Tab: OI Breakout</label><select id="tf-cfg-options-bot-oi" class="kite-input"><option value="1m" selected>1m</option><option value="5m">5m</option><option value="1D">1D</option></select></div>
+                                <div class="kite-form-row"><label class="row-label">📊 Index OI</label><select id="tf-cfg-indexoi" class="kite-input"><option value="1m">1m</option><option value="5m" selected>5m</option><option value="1D">1D</option></select></div>
+                                <div class="kite-form-row"><label class="row-label">🎯 Expected Move</label><select id="tf-cfg-expected-move" class="kite-input"><option value="1m">1m</option><option value="5m" selected>5m</option><option value="1D">1D</option></select></div>
+                                <div class="kite-form-row"><label class="row-label">👣 IFP</label><select id="tf-cfg-footprints" class="kite-input"><option value="1m">1m</option><option value="5m" selected>5m</option><option value="1D">1D</option></select></div>
+                                <div class="kite-form-row"><label class="row-label">📊 Quant Scanner</label><select id="tf-cfg-quant-scanner" class="kite-input"><option value="1m">1m</option><option value="5m">5m</option><option value="1D" selected>1D</option></select></div>
+                                <div class="kite-form-row"><label class="row-label">🏛️ Dow Positional</label><select id="tf-cfg-dow-positional" class="kite-input"><option value="1m">1m</option><option value="5m">5m</option><option value="1D" selected>1D</option></select></div>
+                                <div class="kite-form-row"><label class="row-label">📜 Trade Summary</label><select id="tf-cfg-daily" class="kite-input"><option value="1m">1m</option><option value="5m" selected>5m</option><option value="1D">1D</option></select></div>
+                                <div class="kite-form-row"><label class="row-label">💼 Live Positions</label><select id="tf-cfg-live-positions" class="kite-input"><option value="1m">1m</option><option value="5m" selected>5m</option><option value="1D">1D</option></select></div>
+                                <div class="kite-form-row"><label class="row-label">📈 Performance</label><select id="tf-cfg-analytics" class="kite-input"><option value="1m">1m</option><option value="5m">5m</option><option value="1D" selected>1D</option></select></div>
+                                <div class="kite-form-row"><label class="row-label">🔍 Watchlist</label><select id="tf-cfg-selections" class="kite-input"><option value="1m">1m</option><option value="5m">5m</option><option value="1D" selected>1D</option></select></div>
+                                <div class="kite-form-row"><label class="row-label">💰 Brokerage</label><select id="tf-cfg-brokerage" class="kite-input"><option value="1m">1m</option><option value="5m">5m</option><option value="1D" selected>1D</option></select></div>
+                            </div>
+                        </div>
+                    </div>
+
                     <div id="settings-pane-broker" style="display:none;">
                         <div class="kite-pane-header">
                             <div>
