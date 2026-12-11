@@ -16301,9 +16301,11 @@
                     ema300Series.setData(ema300Data);
                     ema300Series.applyOptions({ visible: emaVisible && activeTf === '1D' && chartEmaConfig.showLong2 !== false });
                 }
-                if (st1Series) st1Series.setData([]);
-                if (st2Series) st2Series.setData([]);
-                if (st3Series) st3Series.setData([]);
+                if (!stVisible) {
+                    if (st1Series) st1Series.setData([]);
+                    if (st2Series) st2Series.setData([]);
+                    if (st3Series) st3Series.setData([]);
+                }
 
                 // 3. Draw new stock's PDH (Green #0e8d5c) and PDL (Dark Red #b91c1c) horizontal price lines (intraday only)
                 // 3. Dynamic date-aware PDH & PDL synchronization across visible timeframe and legend
@@ -20191,9 +20193,11 @@
             if (typeof updateTimeframeButtons === 'function') updateTimeframeButtons(optTf);
             const dateInput = document.getElementById('options-date-input');
             const targetDate = dateInput ? dateInput.value : '';
-            fetchChartData(indexName, optTf, targetDate);
+            if (optTf !== '5m') {
+                fetchChartData(indexName, optTf, targetDate);
+            }
 
-            // Refresh options bot tab stats & trade logs
+            // Refresh options bot tab stats, trade logs & SuperTrend chart
             loadOptionsBotTab();
         }
 
@@ -20651,9 +20655,11 @@
                     }
                 }
                 if (candleSeries) candleSeries.setData([]);
-                if (st1Series) st1Series.setData([]);
-                if (st2Series) st2Series.setData([]);
-                if (st3Series) st3Series.setData([]);
+                if (!stVisible) {
+                    if (st1Series) st1Series.setData([]);
+                    if (st2Series) st2Series.setData([]);
+                    if (st3Series) st3Series.setData([]);
+                }
                 if (volumeSeries) volumeSeries.setData([]);
                 return;
             }
@@ -28482,7 +28488,9 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
             if (dateInput && !dateInput.value) {
                 dateInput.value = window.ISTTime ? window.ISTTime.getEffectiveTradingDate() : new Date().toISOString().split('T')[0];
             }
-            // Default load: NIFTY 50 selected with SuperTrend-only chart
+            // Default load: NIFTY 50 selected with SuperTrend-only chart (single clean load, no competing race)
+            window.currentOptionsIndex = 'NIFTY 50';
+            activeSymbol = 'NIFTY 50';
             stVisible = true;
             emaVisible = false;
             const stCb = document.getElementById('st-toggle-checkbox');
@@ -28493,7 +28501,10 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
             if (optEmaCb) optEmaCb.checked = false;
 
             switchConsoleTab('options-bot');
-            selectOptionsIndex('NIFTY 50');
+            document.querySelectorAll('.index-chip-btn, .index-pill-btn').forEach(b => {
+                const bIdx = normalizeIndexName(b.getAttribute('data-index') || b.innerText);
+                b.classList.toggle('active', bIdx === 'NIFTY 50');
+            });
 
             // Initialize Scanner Notification Banners if enabled
             fetchScannerNotificationAlerts();
