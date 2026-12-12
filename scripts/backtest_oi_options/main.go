@@ -45,6 +45,7 @@ func main() {
 	maxLoss := flag.Float64("max-loss", 1500.0, "Max loss per trade in INR")
 	gannTarget := flag.Int("gann-target", 0, "Gann target level for full exit (0 = trail only)")
 	slippage := flag.Float64("slippage", 0.75, "Slippage per unit on entry and exit (INR)")
+	inverseMode := flag.Bool("inverse", false, "Invert option type (buy CE on Put formation, buy PE on Call formation)")
 	flag.Parse()
 
 	cfg, err := config.Load()
@@ -138,6 +139,16 @@ func main() {
 			// Execute pending signal at next 1m candle open (zero lookahead)
 			if pendingEntry != nil {
 				if ok, _ := mgr.CanOpenNewTrade(); ok {
+					optType := pendingEntry.OptionType
+					setupName := pendingEntry.SetupName
+					if *inverseMode {
+						if optType == "PE" {
+							optType = "CE"
+						} else {
+							optType = "PE"
+						}
+						setupName = setupName + "_INV"
+					}
 					basePrem := 150.0
 					if *strikeMode == "1_ITM" {
 						basePrem = 195.0
@@ -145,8 +156,8 @@ func main() {
 					entryPrem := basePrem + *slippage
 					mgr.OpenPosition(
 						fmt.Sprintf("BT-%s-%d", dateStr, i),
-						fmt.Sprintf("%s%.0f%s", spec.CleanPrefix, pendingEntry.TargetStrike, pendingEntry.OptionType),
-						spec.OptionsExchange, dateStr, pendingEntry.OptionType, pendingEntry.SetupName,
+						fmt.Sprintf("%s%.0f%s", spec.CleanPrefix, pendingEntry.TargetStrike, optType),
+						spec.OptionsExchange, dateStr, optType, setupName,
 						spec.BaseLotSize, spec.BaseLotSize, entryPrem, c.Open, cTime,
 					)
 					eng.SetInPosition(true)
