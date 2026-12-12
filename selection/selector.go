@@ -136,6 +136,15 @@ func DefaultStockSelectionConfigs() map[string]StockSelectionStrategyConfig {
 			WatchlistSize: 5,
 			Description:   "Special / discretionary custom momentum candidates",
 		},
+		"VOLUME_SPIKE": {
+			Name:          "VOLUME_SPIKE",
+			DisplayName:   "Volume Spike (20D)",
+			Enabled:       true,
+			PriorityRank:  13,
+			LevelShiftPct: 0.0,
+			WatchlistSize: 10,
+			Description:   "Auto-selects stocks with live >= 2.0x 20-Day volume spikes (matching scanner alerts)",
+		},
 	}
 }
 
@@ -194,11 +203,12 @@ const (
 	SelectorPTScreener     = "PT_SCREENER"
 	SelectorPTAdvance      = "PT_ADVANCE"
 	SelectorOthers         = "OTHERS"
+	SelectorVolumeSpike    = "VOLUME_SPIKE"
 	SelectorIFP            = "IFP"
 	SelectorManual         = "MANUAL"
 )
 
-// AllSelectorMethods returns all 12 supported stock selection methods
+// AllSelectorMethods returns all 13 supported stock selection methods
 var AllSelectorMethods = []string{
 	SelectorFO,
 	SelectorSector,
@@ -212,6 +222,7 @@ var AllSelectorMethods = []string{
 	SelectorPTScreener,
 	SelectorPTAdvance,
 	SelectorOthers,
+	SelectorVolumeSpike,
 }
 
 // GetSelectorInstance instantiates a concrete Selector for any of the supported stock selection strategies
@@ -234,7 +245,7 @@ func GetSelectorInstance(name string, cfg *config.Settings, db *data.Database, f
 		return NewHighLowBreakoutSelector(Selector52WH52WL, db)
 	case SelectorQuantScanner:
 		return NewQuantScannerSelector(db)
-	case SelectorNews, SelectorHighImpactNews, SelectorResult, SelectorPTScreener, SelectorPTAdvance, SelectorOthers, SelectorManual:
+	case SelectorNews, SelectorHighImpactNews, SelectorResult, SelectorPTScreener, SelectorPTAdvance, SelectorOthers, SelectorVolumeSpike, SelectorManual:
 		return NewDatabaseProvenanceSelector(norm, db)
 	default:
 		return nil
@@ -296,6 +307,8 @@ func NormalizeSelectorName(name string) string {
 		return SelectorPTAdvance
 	case "OTHERS", "OTHER", "MISC", "OTH":
 		return SelectorOthers
+	case "VOLUME_SPIKE", "VOL_SPIKE", "VOLUME_SURGE", "VOL_SURGE", "VOLUME SPIKE", "VOLSPIKE":
+		return SelectorVolumeSpike
 	case "IFP", "INSTITUTIONAL_FOOTPRINT", "FOOTPRINT", "INSTITUTIONAL":
 		return SelectorIFP
 	case "MANUAL", "MA", "M":
@@ -311,7 +324,7 @@ func ValidateSelectorMethod(name string) (string, bool) {
 	switch norm {
 	case SelectorFO, SelectorSector, SelectorPDHPDL, Selector52WH52WL, SelectorATHATL,
 		SelectorQuantScanner, SelectorNews, SelectorHighImpactNews, SelectorResult,
-		SelectorPTScreener, SelectorPTAdvance, SelectorOthers, SelectorIFP:
+		SelectorPTScreener, SelectorPTAdvance, SelectorOthers, SelectorVolumeSpike, SelectorIFP:
 		return norm, true
 	case SelectorManual:
 		return SelectorManual, true

@@ -794,6 +794,11 @@ type TradingBot struct {
 	seeder                             *data.HistoricalSeeder
 	autoSelectionDoneToday             bool
 	autoSelectionMutex                 sync.RWMutex
+	volSpikeMu                         sync.RWMutex
+	volSpikeAutoSelectEnabled          bool
+	volSpikeMinMultiplier              float64
+	volSpikeLookbackDays               int
+	volSpikeExcludeExhaustion          bool
 	lastNiftyHistSync                  time.Time
 	manualSyncMutex                    sync.Mutex
 	prevDayLevelsCache                 map[int64]PrevDayLevels
@@ -2361,6 +2366,44 @@ func (tb *TradingBot) loadModularStrategyConfigs(cachedConfigs ...map[string]map
 	}
 
 	// 4. Load SYSTEM Configs (Broad aggregation times & restart gates)
+	if selGenMap := sysConfigs["SELECTION"]; selGenMap != nil {
+		autoEn := true
+		if v, ok := selGenMap["vol_spike_auto_select_enabled"]; ok && v != "" {
+			autoEn = strings.ToLower(strings.TrimSpace(v)) != "false"
+		}
+		minMult := 2.0
+		if v, ok := selGenMap["vol_spike_min_multiplier"]; ok && v != "" {
+			if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && f >= 1.1 {
+				minMult = f
+			}
+		}
+		lookback := 20
+		if v, ok := selGenMap["vol_spike_lookback_days"]; ok && v != "" {
+			if d, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && d >= 5 && d <= 60 {
+				lookback = d
+			}
+		}
+		exclExh := true
+		if v, ok := selGenMap["vol_spike_exclude_exhaustion"]; ok && v != "" {
+			exclExh = strings.ToLower(strings.TrimSpace(v)) != "false"
+		}
+		tb.volSpikeMu.Lock()
+		tb.volSpikeAutoSelectEnabled = autoEn
+		tb.volSpikeMinMultiplier = minMult
+		tb.volSpikeLookbackDays = lookback
+		tb.volSpikeExcludeExhaustion = exclExh
+		tb.volSpikeMu.Unlock()
+	} else {
+		tb.volSpikeMu.Lock()
+		if tb.volSpikeMinMultiplier <= 0 {
+			tb.volSpikeAutoSelectEnabled = true
+			tb.volSpikeMinMultiplier = 2.0
+			tb.volSpikeLookbackDays = 20
+			tb.volSpikeExcludeExhaustion = true
+		}
+		tb.volSpikeMu.Unlock()
+	}
+
 	sysMap := sysConfigs["SYSTEM"]
 	if sysMap != nil {
 		if v, ok := sysMap["morning_broad_agg_start"]; ok && v != "" {

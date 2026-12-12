@@ -22388,6 +22388,7 @@
             { value: 'PT_SCREENER', label: 'PT Screener' },
             { value: 'PT_ADVANCE', label: 'PT Advance' },
             { value: 'OTHERS', label: 'Others' },
+            { value: 'VOLUME_SPIKE', label: 'Volume Spike (20D)' },
             { value: 'IFP', label: 'Institutional Footprint (IFP)' }
         ];
 
@@ -25079,7 +25080,8 @@
             { key: "QUANT_SCANNER", name: "Quant Scanner", shortLabel: "Quant", desc: "EOD multi-day compression scanner", defaultRank: 9, defaultShift: 0.0, defaultSize: 10 },
             { key: "PT_SCREENER", name: "PT Screener", shortLabel: "PTS", desc: "Price Action Trend screener universe", defaultRank: 10, defaultShift: 0.0, defaultSize: 5 },
             { key: "PT_ADVANCE", name: "PT Advance", shortLabel: "PTA", desc: "Advanced technical trend candidates", defaultRank: 11, defaultShift: 0.0, defaultSize: 5 },
-            { key: "OTHERS", name: "Others", shortLabel: "Others", desc: "Special / discretionary custom momentum candidates", defaultRank: 12, defaultShift: 0.0, defaultSize: 5 }
+            { key: "OTHERS", name: "Others", shortLabel: "Others", desc: "Special / discretionary custom momentum candidates", defaultRank: 12, defaultShift: 0.0, defaultSize: 5 },
+            { key: "VOLUME_SPIKE", name: "Volume Spike (20D)", shortLabel: "VolSpike", desc: "Auto-select live 20-Day volume spike alerts for trading", defaultRank: 13, defaultShift: 0.0, defaultSize: 10 }
         ];
 
         function renderTradingStrategySettings() {
@@ -26257,6 +26259,16 @@
             if (sectorTopEl) sectorTopEl.value = sel['sector_scanner_top_n'] || '3';
             const sectorWtEl = document.getElementById('sel-sector-weight');
             if (sectorWtEl) sectorWtEl.value = sel['sector_scanner_weight'] || '0.40';
+
+            // Volume Spike Auto-Selection settings
+            const vsEnEl = document.getElementById('sel-vol-spike-enabled');
+            if (vsEnEl) vsEnEl.checked = sel['vol_spike_auto_select_enabled'] !== 'false';
+            const vsMultEl = document.getElementById('sel-vol-spike-min-mult');
+            if (vsMultEl) vsMultEl.value = sel['vol_spike_min_multiplier'] || '2.0';
+            const vsLbEl = document.getElementById('sel-vol-spike-lookback');
+            if (vsLbEl) vsLbEl.value = sel['vol_spike_lookback_days'] || '20';
+            const vsExclEl = document.getElementById('sel-vol-spike-exclude-exhaust');
+            if (vsExclEl) vsExclEl.checked = sel['vol_spike_exclude_exhaustion'] !== 'false';
         }
 
         function collectStockSelectionSettings() {
@@ -26306,6 +26318,15 @@
             if (sectorTopEl) sel['sector_scanner_top_n'] = sectorTopEl.value || '3';
             const sectorWtEl = document.getElementById('sel-sector-weight');
             if (sectorWtEl) sel['sector_scanner_weight'] = sectorWtEl.value !== undefined && sectorWtEl.value.trim() !== '' ? sectorWtEl.value : '0.40';
+
+            const vsEnEl = document.getElementById('sel-vol-spike-enabled');
+            if (vsEnEl) sel['vol_spike_auto_select_enabled'] = vsEnEl.checked ? 'true' : 'false';
+            const vsMultEl = document.getElementById('sel-vol-spike-min-mult');
+            if (vsMultEl) sel['vol_spike_min_multiplier'] = vsMultEl.value && vsMultEl.value.trim() !== '' ? vsMultEl.value : '2.0';
+            const vsLbEl = document.getElementById('sel-vol-spike-lookback');
+            if (vsLbEl) sel['vol_spike_lookback_days'] = vsLbEl.value || '20';
+            const vsExclEl = document.getElementById('sel-vol-spike-exclude-exhaust');
+            if (vsExclEl) sel['vol_spike_exclude_exhaustion'] = vsExclEl.checked ? 'true' : 'false';
         }
 
         function renderScannerSettings() {
@@ -31175,6 +31196,49 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                     </div>
                                     <input type="number" id="sel-sector-weight" class="kite-input" style="width:80px;"
                                         min="0.1" max="1.0" step="0.05">
+                                </div>
+                            </div>
+
+                            <!-- Card 4: Live Volume Spike Auto-Selection -->
+                            <div class="kite-section-card">
+                                <div class="kite-section-title">
+                                    <span>⚡ Volume Spike Auto-Selection</span>
+                                </div>
+                                <div class="kite-form-row">
+                                    <div class="row-text">
+                                        <span class="row-label">Auto-Select Live Volume Spikes</span>
+                                        <span class="row-subtext">Automatically add qualifying 20D volume spike alerts to trading watchlist during market hours</span>
+                                    </div>
+                                    <label class="kite-switch">
+                                        <input type="checkbox" id="sel-vol-spike-enabled" checked>
+                                        <span class="kite-slider"></span>
+                                    </label>
+                                </div>
+                                <div class="kite-form-row">
+                                    <div class="row-text">
+                                        <span class="row-label">Min 20D Volume Multiplier</span>
+                                        <span class="row-subtext">Minimum volume surge vs 20D average (e.g. 2.0x)</span>
+                                    </div>
+                                    <input type="number" id="sel-vol-spike-min-mult" class="kite-input" style="width:80px;"
+                                        min="1.1" max="20.0" step="0.1" value="2.0">
+                                </div>
+                                <div class="kite-form-row">
+                                    <div class="row-text">
+                                        <span class="row-label">Baseline Lookback Days</span>
+                                        <span class="row-subtext">Historical trading days for average volume baseline</span>
+                                    </div>
+                                    <input type="number" id="sel-vol-spike-lookback" class="kite-input" style="width:80px;"
+                                        min="5" max="60" step="1" value="20">
+                                </div>
+                                <div class="kite-form-row">
+                                    <div class="row-text">
+                                        <span class="row-label">Exclude Exhaustion Traps</span>
+                                        <span class="row-subtext">Skip EXHAUSTION_TRAP reversal spikes from auto-trading</span>
+                                    </div>
+                                    <label class="kite-switch">
+                                        <input type="checkbox" id="sel-vol-spike-exclude-exhaust" checked>
+                                        <span class="kite-slider"></span>
+                                    </label>
                                 </div>
                             </div>
                         </div>

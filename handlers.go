@@ -5223,6 +5223,8 @@ func formatSelectorBadge(name string) string {
 		return "PTA"
 	case "OTHERS", "OTHER", "MISC", "OTH":
 		return "OTH"
+	case "VOLUME_SPIKE", "VOL_SPIKE", "VOLUME_SURGE", "VOL_SURGE", "VOLSPIKE":
+		return "VOLSPIKE"
 	case "MANUAL", "MA":
 		return "MA"
 	case "EQUITY_VOLUME_GAINERS", "EVG":

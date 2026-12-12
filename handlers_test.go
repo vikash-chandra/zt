@@ -557,4 +557,69 @@ func TestHandleConfigSavePreservesUIPrefsJSON(t *testing.T) {
 	}
 }
 
+func TestVolumeSpikeConfigAndAutoSelectionE2E(t *testing.T) {
+	logger, _ := monitoring.NewLogger("info")
+	bot := &TradingBot{
+		cfg:                   &config.Settings{},
+		ctx:                   context.Background(),
+		logger:                logger,
+		watchlist:             map[string]int64{"RELIANCE": 738561, "TCS": 2953217, "INFY": 408065, "SBIN": 779521},
+		manualWatchlistMap:    map[string]string{"SBIN": "NEWS"},
+		symbolProvenance:      map[string][]string{"SBIN": {"MANUAL:NEWS"}},
+		stockSelectionConfigs: selection.DefaultStockSelectionConfigs(),
+	}
+
+	// 1. Save VOLUME_SPIKE strategy config, SELECTION thresholds, and Trading Strategy attachment via /api/config/save
+	payload := `{
+		"system_configs": {
+			"STOCK_SELECTION_STRATEGIES": {
+				"VOLUME_SPIKE": "{\"name\":\"VOLUME_SPIKE\",\"enabled\":true,\"priority_rank\":1,\"level_shift_pct\":0,\"watchlist_size\":2}"
+			},
+			"SELECTION": {
+				"vol_spike_auto_select_enabled": "true",
+				"vol_spike_min_multiplier": "2.0",
+				"vol_spike_lookback_days": "20",
+				"vol_spike_exclude_exhaustion": "true"
+			},
+			"TRADING_STRATEGY": {
+				"LOW_VOLUME": "{\"enabled\":true,\"attached_stock_selections\":[\"VOLUME_SPIKE\"]}",
+				"VANDE_BHARAT": "{\"enabled\":true,\"attached_stock_selections\":[\"FO\"]}"
+			}
+		}
+	}`
+	req := httptest.NewRequest(http.MethodPost, "/api/config/save", strings.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	bot.handleConfigSave(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK from handleConfigSave, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// 2. Run AutoSelectVolumeSpikeStocks with mixed records:
+	// - RELIANCE: 2.8x ACCUMULATION -> should be selected
+	// - TCS: 2.4x EXHAUSTION_TRAP -> excluded
+	// - INFY: 1.5x ACCUMULATION -> below 2.0x minMultiplier
+	// - SBIN: 3.1x ACCUMULATION -> manual stock, must remain immutable
+	added := bot.AutoSelectVolumeSpikeStocks([]data.VolumeSurgeRecord{
+		{Symbol: "RELIANCE", Multiplier: 2.8, Quadrant: "ACCUMULATION"},
+		{Symbol: "TCS", Multiplier: 2.4, Quadrant: "EXHAUSTION_TRAP"},
+		{Symbol: "INFY", Multiplier: 1.5, Quadrant: "ACCUMULATION"},
+		{Symbol: "SBIN", Multiplier: 3.1, Quadrant: "ACCUMULATION"},
+	})
+	if added != 1 {
+		t.Fatalf("expected exactly 1 symbol (RELIANCE) added, got %d", added)
+	}
+
+	// 3. Verify RELIANCE is allowed for LOW_VOLUME (attached VOLUME_SPIKE) and NOT for VANDE_BHARAT (attached FO only)
+	if !bot.isSymbolAllowedForStrategy("RELIANCE", "LOW_VOLUME") {
+		t.Fatalf("expected RELIANCE to be allowed for LOW_VOLUME via VOLUME_SPIKE")
+	}
+	if bot.isSymbolAllowedForStrategy("RELIANCE", "VANDE_BHARAT") {
+		t.Fatalf("did not expect RELIANCE to be allowed for VANDE_BHARAT (only FO attached)")
+	}
+	if bot.isSymbolAllowedForStrategy("SBIN", "LOW_VOLUME") {
+		t.Fatalf("expected manual stock SBIN (MANUAL:NEWS) to remain immutable and not get VOLUME_SPIKE")
+	}
+}
+
 

@@ -250,6 +250,7 @@ func TestAllTwelveSelectorsInstantiated(t *testing.T) {
 		"PT_SCREENER",
 		"PT_ADVANCE",
 		"OTHERS",
+		"VOLUME_SPIKE",
 	}
 
 	for _, code := range allCodes {
@@ -265,5 +266,21 @@ func TestAllTwelveSelectorsInstantiated(t *testing.T) {
 	reg := InitializeSelectors(allCodes, &config.Settings{}, nil)
 	if len(reg) != len(allCodes) {
 		t.Errorf("expected registry size of %d, got %d", len(allCodes), len(reg))
+	}
+}
+
+func TestVolumeSpikeSelectorConfigAndAliases(t *testing.T) {
+	for _, alias := range []string{"VOLUME_SPIKE", "VOL_SPIKE", "VOLUME_SURGE", "VOL_SURGE", "volspike"} {
+		if got := NormalizeSelectorName(alias); got != SelectorVolumeSpike {
+			t.Errorf("expected NormalizeSelectorName(%q) = %s, got %s", alias, SelectorVolumeSpike, got)
+		}
+	}
+	if norm, ok := ValidateSelectorMethod("VOLUME_SPIKE"); !ok || norm != SelectorVolumeSpike {
+		t.Fatalf("expected ValidateSelectorMethod(VOLUME_SPIKE) = (%s, true), got (%s, %v)", SelectorVolumeSpike, norm, ok)
+	}
+	defs := DefaultStockSelectionConfigs()
+	vsCfg, exists := defs[SelectorVolumeSpike]
+	if !exists || !vsCfg.Enabled || vsCfg.WatchlistSize <= 0 {
+		t.Fatalf("expected enabled VOLUME_SPIKE default config with positive WatchlistSize, got %+v (exists=%v)", vsCfg, exists)
 	}
 }

@@ -220,7 +220,19 @@ func (tb *TradingBot) runDailyStrategyScheduler(loc *time.Location) {
 				go func() {
 					tb.RefreshAllIFPFOIndices(tb.ctx, true)
 					_, _, _ = tb.FetchLiveFuturesBuildups(tb.ctx, true)
-					_, _, _, _ = tb.FetchLiveVolumeSurges(tb.ctx, 20, 1.8, "")
+					tb.volSpikeMu.RLock()
+					vsLookback := tb.volSpikeLookbackDays
+					vsMinMult := tb.volSpikeMinMultiplier
+					tb.volSpikeMu.RUnlock()
+					if vsLookback <= 0 {
+						vsLookback = 20
+					}
+					if vsMinMult <= 0 {
+						vsMinMult = 2.0
+					}
+					if liveRecs, _, _, err := tb.FetchLiveVolumeSurges(tb.ctx, vsLookback, vsMinMult, ""); err == nil && len(liveRecs) > 0 {
+						tb.AutoSelectVolumeSpikeStocks(liveRecs)
+					}
 				}()
 			}
 
@@ -2183,4 +2195,142 @@ func (tb *TradingBot) trimToActiveWatchlistSubscriptions() {
 			})
 		}
 	}
+}
+
+// AutoSelectVolumeSpikeStocks promotes qualifying live 20D volume-spike stocks into the active trading
+// watchlist with VOLUME_SPIKE provenance, subscribes their ticks, and reconciles attached strategy watchlists.
+func (tb *TradingBot) AutoSelectVolumeSpikeStocks(records []data.VolumeSurgeRecord) int {
+	if len(records) == 0 {
+		return 0
+	}
+
+	tb.volSpikeMu.RLock()
+	autoEnabled := tb.volSpikeAutoSelectEnabled
+	minMult := tb.volSpikeMinMultiplier
+	excludeExhaust := tb.volSpikeExcludeExhaustion
+	tb.volSpikeMu.RUnlock()
+
+	if minMult <= 0 {
+		minMult = 2.0
+	}
+	if !autoEnabled {
+		return 0
+	}
+
+	selEnabled := true
+	maxSize := 10
+	tb.stockSelectionConfigsMutex.RLock()
+	if cfg, ok := tb.stockSelectionConfigs[selection.SelectorVolumeSpike]; ok {
+		selEnabled = cfg.Enabled
+		if cfg.WatchlistSize > 0 {
+			maxSize = cfg.WatchlistSize
+		}
+	}
+	tb.stockSelectionConfigsMutex.RUnlock()
+
+	if !selEnabled {
+		return 0
+	}
+
+	// Count existing VOLUME_SPIKE stocks so we respect the configured watchlist_size cap
+	existingVolSpikeCount := 0
+	tb.symbolProvenanceMutex.RLock()
+	for _, provs := range tb.symbolProvenance {
+		for _, p := range provs {
+			if selection.NormalizeSelectorName(p) == selection.SelectorVolumeSpike {
+				existingVolSpikeCount++
+				break
+			}
+		}
+	}
+	tb.symbolProvenanceMutex.RUnlock()
+
+	if existingVolSpikeCount >= maxSize {
+		return 0
+	}
+
+	addedCount := 0
+	var newTokens []int64
+	var addedSymbols []string
+
+	for _, rec := range records {
+		if existingVolSpikeCount+addedCount >= maxSize {
+			break
+		}
+		sym := strings.ToUpper(strings.TrimSpace(rec.Symbol))
+		if sym == "" || rec.Multiplier < minMult {
+			continue
+		}
+		if excludeExhaust && strings.EqualFold(rec.Quadrant, "EXHAUSTION_TRAP") {
+			continue
+		}
+		if tb.isManualStock(sym) {
+			continue
+		}
+
+		// Skip if already tagged with VOLUME_SPIKE provenance
+		alreadyTagged := false
+		tb.symbolProvenanceMutex.RLock()
+		for _, p := range tb.symbolProvenance[sym] {
+			if selection.NormalizeSelectorName(p) == selection.SelectorVolumeSpike {
+				alreadyTagged = true
+				break
+			}
+		}
+		tb.symbolProvenanceMutex.RUnlock()
+		if alreadyTagged {
+			continue
+		}
+
+		// Resolve instrument token
+		var tok int64
+		tb.watchlistMutex.RLock()
+		tok = tb.watchlist[sym]
+		tb.watchlistMutex.RUnlock()
+		if tok <= 0 && tb.securityMaster != nil {
+			if t, err := tb.securityMaster.GetInstrumentToken(sym); err == nil && t > 0 {
+				tok = t
+			}
+		}
+		if tok <= 0 && tb.ctx != nil {
+			tok = tb.resolveSymbolToken(tb.ctx, sym)
+		}
+		if tok <= 0 {
+			continue
+		}
+
+		tb.symbolProvenanceMutex.Lock()
+		if tb.symbolProvenance == nil {
+			tb.symbolProvenance = make(map[string][]string)
+		}
+		tb.symbolProvenance[sym] = append(tb.symbolProvenance[sym], selection.SelectorVolumeSpike)
+		tb.symbolProvenanceMutex.Unlock()
+
+		tb.watchlistMutex.Lock()
+		if tb.watchlist == nil {
+			tb.watchlist = make(map[string]int64)
+		}
+		if _, exists := tb.watchlist[sym]; !exists {
+			newTokens = append(newTokens, tok)
+		}
+		tb.watchlist[sym] = tok
+		tb.watchlistMutex.Unlock()
+
+		addedSymbols = append(addedSymbols, sym)
+		addedCount++
+	}
+
+	if addedCount > 0 {
+		if len(newTokens) > 0 && tb.ticker != nil {
+			_ = tb.ticker.Subscribe(newTokens)
+		}
+		tb.ReconcileStrategyWatchlists()
+		tb.logger.Info("[VOLUME_SPIKE] Auto-selected live volume spike stocks for trading", map[string]interface{}{
+			"added_count":    addedCount,
+			"symbols":        addedSymbols,
+			"min_multiplier": minMult,
+		})
+	}
+
+	return addedCount
 }
