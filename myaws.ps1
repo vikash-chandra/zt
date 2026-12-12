@@ -61,13 +61,17 @@ switch ($Action) {
     }
     "deploy" {
         Write-Host "=== Deploying Latest Code to AWS ($HostIP) ===" -ForegroundColor Cyan
-        Invoke-Expression "$SSH_CMD `"cd /home/ubuntu/zt && git pull && docker compose up -d --build app`""
+        Invoke-Expression "$SSH_CMD `"cd /home/ubuntu/zt && git pull && docker compose up -d --build app && docker image prune -f && docker builder prune -f --keep-storage=500MB && df -h /`""
     }
     "restart" {
         Write-Host "=== Restarting Remote Docker Services ===" -ForegroundColor Red
         # Assumes docker-compose is in ~/zt or runs compose commands in zt folder if found
-        $RestartCmd = "if [ -d ~/zt ]; then cd ~/zt && docker compose restart; else docker ps -q | xargs -I {} docker restart {}; fi"
+        $RestartCmd = "if [ -d ~/zt ]; then cd ~/zt && docker compose restart && docker image prune -f && free -h && df -h /; else docker ps -q | xargs -I {} docker restart {}; fi"
         Invoke-Expression "$SSH_CMD `"$RestartCmd`""
+    }
+    "cleanup" {
+        Write-Host "=== Cleaning Unused Docker Images & Build Cache on AWS ===" -ForegroundColor Cyan
+        Invoke-Expression "$SSH_CMD `"docker image prune -af && docker builder prune -af && df -h /`""
     }
     "race" {
         Write-Host "=== Running Go Race Detector in Docker on AWS ===" -ForegroundColor Cyan
@@ -76,7 +80,7 @@ switch ($Action) {
     }
     default {
         Write-Host "Unknown action: $Action" -ForegroundColor Red
-        Write-Host "Available actions: status, logs, deploy, tunnel, db, restart, race" -ForegroundColor Yellow
+        Write-Host "Available actions: status, logs, deploy, tunnel, db, restart, cleanup, race" -ForegroundColor Yellow
         Write-Host "Usage: .\myaws.ps1 [action] [-Follow]" -ForegroundColor Yellow
     }
 }

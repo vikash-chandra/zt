@@ -5263,3 +5263,25 @@ func (d *Database) GetOIBreakoutAuditLogs(ctx context.Context, dateStr, symbol, 
 	}
 	return out, nil
 }
+
+// PruneOldAuditAndTelemetryLogs removes oi_breakout_audit_logs and audit_logs older than retentionDays.
+func (d *Database) PruneOldAuditAndTelemetryLogs(ctx context.Context, retentionDays int) (int64, error) {
+	if d == nil || d.conn == nil {
+		return 0, nil
+	}
+	if retentionDays <= 0 {
+		retentionDays = 30
+	}
+	var totalDeleted int64
+	if res, err := d.conn.ExecContext(ctx, `DELETE FROM oi_breakout_audit_logs WHERE created_at < NOW() - ($1 || ' days')::interval`, retentionDays); err == nil {
+		if n, err := res.RowsAffected(); err == nil {
+			totalDeleted += n
+		}
+	}
+	if res, err := d.conn.ExecContext(ctx, `DELETE FROM audit_logs WHERE created_at < NOW() - ($1 || ' days')::interval`, retentionDays); err == nil {
+		if n, err := res.RowsAffected(); err == nil {
+			totalDeleted += n
+		}
+	}
+	return totalDeleted, nil
+}

@@ -265,6 +265,12 @@ func (tb *TradingBot) runDailyStrategyScheduler(loc *time.Location) {
 				eodScannerDone = false
 				intradayScanSlotsDone = map[int]bool{}
 				preMarketSeederDone = false
+				if tb.db != nil {
+					go func() {
+						_, _ = tb.db.AutoPruneFootprints(tb.ctx, 30)
+						_, _ = tb.db.PruneOldAuditAndTelemetryLogs(tb.ctx, 30)
+					}()
+				}
 				preMarketOIBaselineDone = false
 				postMarketSeederDone = false
 				marketOpenWarmUpDone = false
