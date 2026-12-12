@@ -163,7 +163,8 @@ func main() {
 				estPrem := math.Max(1.0, pos.EntryPremium+spotMove*deltaFactor)
 				act, exitQty, reason := mgr.EvaluateTick(c.Close, estPrem, cTime.Add(1*time.Minute))
 				if act == "NONE" {
-					act, exitQty, reason = mgr.EvaluateOn1mCandleClose(&c, estPrem)
+					spotC := data.Candle{Time: cTime, Open: c.Open, High: c.High, Low: c.Low, Close: c.Close, Volume: c.Volume}
+					act, exitQty, reason = mgr.EvaluateOn1mCandleClose(&spotC, estPrem)
 				}
 				if act == "EXIT_SPOT_SL" || act == "EXIT_OPTION_SL" || act == "EXIT_GANN_TARGET" || act == "EXIT_TIME_STOP" || act == "EXIT_EOD" {
 					exitPrem := math.Max(0.5, estPrem-*slippage)
