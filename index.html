@@ -16799,7 +16799,16 @@
                 ? ('options-bot:' + (window.activeOptionsTradeSubTab || 'st'))
                 : tabName;
             const desiredTf = getDefaultTimeframe(tfKey);
-            if (desiredTf && currentStockTimeframe !== desiredTf && typeof setChartTimeframe === 'function') {
+            if (tabName === 'options-bot') {
+                if (desiredTf) {
+                    currentStockTimeframe = desiredTf;
+                    if (typeof updateTimeframeButtons === 'function') updateTimeframeButtons(desiredTf);
+                    const tfBadge = document.getElementById('legend-tf-badge');
+                    if (tfBadge) tfBadge.innerText = desiredTf;
+                    const insBtn = document.getElementById('insights-btn-tf');
+                    if (insBtn) insBtn.innerText = desiredTf;
+                }
+            } else if (desiredTf && currentStockTimeframe !== desiredTf && typeof setChartTimeframe === 'function') {
                 setChartTimeframe(desiredTf);
             }
 
@@ -20238,17 +20247,19 @@
                 toggleSidebar(false);
             }
 
-            // Ensure chart uses NIFTY/Index configured default timeframe (no EMA clutter on initial SuperTrend-only load)
-            const optTf = getDefaultTimeframe('options-bot:' + (window.activeOptionsTradeSubTab || 'st'));
+            // Left-panel index chips always use left_panel default timeframe (5m); otherwise use active Options Trade sub-tab default
+            const fromLeftPanel = !!(element && element.classList && element.classList.contains('index-chip-btn'));
+            const optTf = fromLeftPanel
+                ? getDefaultTimeframe('left_panel')
+                : getDefaultTimeframe('options-bot:' + (window.activeOptionsTradeSubTab || 'st'));
             currentStockTimeframe = optTf;
             if (typeof updateTimeframeButtons === 'function') updateTimeframeButtons(optTf);
-            const dateInput = document.getElementById('options-date-input');
-            const targetDate = dateInput ? dateInput.value : '';
-            if (optTf !== '5m') {
-                fetchChartData(indexName, optTf, targetDate);
-            }
+            const tfBadge = document.getElementById('legend-tf-badge');
+            if (tfBadge) tfBadge.innerText = optTf;
+            const insBtn = document.getElementById('insights-btn-tf');
+            if (insBtn) insBtn.innerText = optTf;
 
-            // Refresh options bot tab stats, trade logs & SuperTrend chart
+            // Refresh options bot tab stats, trade logs & SuperTrend chart (respecting currentStockTimeframe)
             loadOptionsBotTab();
         }
 
@@ -20755,11 +20766,12 @@
             const lastCandle = cleanData[cleanData.length - 1];
             const ltpStr = lastCandle ? ` — ${isOptContract ? 'Premium' : 'Spot'} LTP: ₹${lastCandle.close.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '';
 
+            const activeTf = currentStockTimeframe || '5m';
             if (chartSymbolTitle) {
                 if (isOptContract) {
-                    chartSymbolTitle.innerHTML = `⚡ Option: <span style="color:var(--color-accent); font-weight:800;">${displayTitleSymbol}</span> 5m Triple SuperTrend${ltpStr} <button class="btn btn-secondary btn-xs" style="margin-left:8px; padding:2px 8px; font-size:0.688rem; font-weight:700; cursor:pointer;" onclick="resetToSpotIndexChart()">⬅ Back to Spot (${window.currentOptionsIndex || 'Index'})</button>`;
+                    chartSymbolTitle.innerHTML = `⚡ Option: <span style="color:var(--color-accent); font-weight:800;">${displayTitleSymbol}</span> ${activeTf} Triple SuperTrend${ltpStr} <button class="btn btn-secondary btn-xs" style="margin-left:8px; padding:2px 8px; font-size:0.688rem; font-weight:700; cursor:pointer;" onclick="resetToSpotIndexChart()">⬅ Back to Spot (${window.currentOptionsIndex || 'Index'})</button>`;
                 } else {
-                    chartSymbolTitle.innerHTML = `⚡ <span style="color:var(--color-accent); font-weight:800;">${index}</span> 5m Triple SuperTrend${ltpStr}`;
+                    chartSymbolTitle.innerHTML = `⚡ <span style="color:var(--color-accent); font-weight:800;">${index}</span> ${activeTf} Triple SuperTrend${ltpStr}`;
                 }
             }
 
@@ -20881,7 +20893,7 @@
                 const timeEl = document.getElementById('legend-time');
 
                 const tfEl = document.getElementById('legend-tf-badge');
-                if (tfEl) tfEl.innerText = '5m';
+                if (tfEl) tfEl.innerText = currentStockTimeframe || '5m';
 
                 if (symEl) {
                     let pdcVal = (lastCandle.pdc && parseFloat(lastCandle.pdc) > 0) ? parseFloat(lastCandle.pdc) : 0;
@@ -21070,13 +21082,17 @@
                 const e300Wrap = document.getElementById('legend-ema300-wrap');
                 if (e300Wrap) e300Wrap.style.display = 'none';
 
-                const cacheKey = displaySymbol + '_' + (targetDate || 'today');
+                const activeTf = currentStockTimeframe || '5m';
+                const stLimit = (activeTf === '1m') ? 1500 : 500;
+                const cacheKey = displaySymbol + '_' + activeTf + '_' + (targetDate || 'today');
                 // 1. Instant optimistic paint from cache (0ms)
                 if (window.optChartCache[cacheKey]) {
                     paintOptionsChartDOM(displaySymbol, window.optChartCache[cacheKey], targetDate);
                 }
 
-                let url = '/api/options/supertrends?symbol=' + encodeURIComponent(displaySymbol);
+                let url = '/api/options/supertrends?symbol=' + encodeURIComponent(displaySymbol)
+                    + '&timeframe=' + encodeURIComponent(activeTf)
+                    + '&limit=' + stLimit;
                 if (targetDate) {
                     url += `&date=${encodeURIComponent(targetDate)}`;
                 }

@@ -4060,8 +4060,8 @@ func (tb *TradingBot) handleOptionsSuperTrends(w http.ResponseWriter, r *http.Re
 	limit := 500
 	if limitStr != "" {
 		if pl, err := strconv.Atoi(limitStr); err == nil && pl > 0 {
-			if pl > 1000 {
-				pl = 1000
+			if pl > 2000 {
+				pl = 2000
 			}
 			limit = pl
 		}
