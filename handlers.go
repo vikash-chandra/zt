@@ -4299,6 +4299,12 @@ func (tb *TradingBot) handleOptionsSuperTrends(w http.ResponseWriter, r *http.Re
 
 	formatKey := func(t time.Time) string {
 		tIST := data.NormalizeToIST(t)
+		if histTf == "1m" {
+			return tIST.Format("2006-01-02 15:04")
+		}
+		if histTf == "1D" {
+			return tIST.Format("2006-01-02")
+		}
 		flooredMin := (tIST.Minute() / 5) * 5
 		return fmt.Sprintf("%04d-%02d-%02d %02d:%02d", tIST.Year(), tIST.Month(), tIST.Day(), tIST.Hour(), flooredMin)
 	}
@@ -4408,13 +4414,15 @@ func (tb *TradingBot) handleOptionsSuperTrends(w http.ResponseWriter, r *http.Re
 		res := series[i]
 		cKey := formatKey(c.Time)
 
-		// Build signal markers strictly from executed trade records and active live positions
+		// Build signal markers strictly from executed trade records and active live positions (emit once per trade key)
 		var sigParts []string
 		if entrySig, exists := entryTradeMap[cKey]; exists {
 			sigParts = append(sigParts, entrySig)
+			delete(entryTradeMap, cKey)
 		}
 		if exitSig, exists := exitTradeMap[cKey]; exists {
 			sigParts = append(sigParts, exitSig)
+			delete(exitTradeMap, cKey)
 		}
 
 		sig := ""
