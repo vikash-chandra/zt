@@ -40,6 +40,7 @@ type OIBreakoutConfig struct {
 	ReentryCooldownCandles   int
 	TradeStartTime           string
 	LastNewTradeTime         string
+	InvertOptionType         bool // Buy CE on Put setup, PE on Call setup
 }
 
 // DefaultOIBreakoutConfig returns defaults matching the strategy specification.
@@ -277,6 +278,7 @@ func (e *OIBreakoutEngine) UpdateConfig(cfg OIBreakoutConfig) {
 	if cfg.LastNewTradeTime != "" {
 		e.cfg.LastNewTradeTime = cfg.LastNewTradeTime
 	}
+	e.cfg.InvertOptionType = cfg.InvertOptionType
 }
 
 // ResetDailyState clears box and setup state for a new trading day.
@@ -625,6 +627,35 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 		return nil
 	}
 
+	triggerSignal := func(sig *OIBreakoutSignal, auditReason string) *OIBreakoutSignal {
+		if e.cfg.InvertOptionType {
+			if sig.OptionType == "PE" {
+				sig.OptionType = "CE"
+				sig.Direction = "BULLISH"
+			} else {
+				sig.OptionType = "PE"
+				sig.Direction = "BEARISH"
+			}
+			sig.SetupName = sig.SetupName + "_INV"
+			auditReason = "[INV -> " + sig.OptionType + "] " + auditReason
+		}
+		e.pendingSignal = sig
+		e.emitAuditLocked(OIBreakoutAuditEvent{
+			EventTime:     closeTime,
+			SetupName:     sig.SetupName,
+			Decision:      "SIGNAL_TAKEN",
+			SpotPrice:     candle.Close,
+			LowerStrike:   e.lowerStrike,
+			UpperStrike:   e.upperStrike,
+			TargetStrike:  sig.TargetStrike,
+			OISumOrSpike:  sig.OISumOrSpike,
+			OILatestDelta: sig.OILatestDelta,
+			Reason:        auditReason,
+		})
+		e.resetRetracementsLocked()
+		return sig
+	}
+
 	// 4. Strategy 1: Change in Difference (Put: direct Red breakdown or Retrace 1/2; Call: mandatory Retrace 1/2)
 	isRed := candle.Close < candle.Open
 	isGreen := candle.Close > candle.Open
@@ -641,7 +672,7 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 	if !e.putR1Active && crossedBelowLower && isRed {
 		ok, reason, sum3, latest := evaluateOI("BEARISH", e.lowerStrike)
 		if ok {
-			sig := &OIBreakoutSignal{
+			return triggerSignal(&OIBreakoutSignal{
 				Symbol:           e.cfg.Symbol,
 				Direction:        "BEARISH",
 				OptionType:       "PE",
@@ -654,22 +685,7 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 				OIReason:         reason,
 				OISumOrSpike:     sum3,
 				OILatestDelta:    latest,
-			}
-			e.pendingSignal = sig
-			e.emitAuditLocked(OIBreakoutAuditEvent{
-				EventTime:     closeTime,
-				SetupName:     "PE_BREAKDOWN",
-				Decision:      "SIGNAL_TAKEN",
-				SpotPrice:     candle.Close,
-				LowerStrike:   e.lowerStrike,
-				UpperStrike:   e.upperStrike,
-				TargetStrike:  e.lowerStrike,
-				OISumOrSpike:  sum3,
-				OILatestDelta: latest,
-				Reason:        fmt.Sprintf("PE Direct Red Breakdown: Spot %.2f < %.0f & Bearish 3-Strike OI (%s)", candle.Close, e.lowerStrike, reason),
-			})
-			e.resetRetracementsLocked()
-			return sig
+			}, fmt.Sprintf("PE Direct Red Breakdown: Spot %.2f < %.0f & Bearish 3-Strike OI (%s)", candle.Close, e.lowerStrike, reason))
 		}
 		e.emitAuditLocked(OIBreakoutAuditEvent{
 			EventTime:     closeTime,
@@ -702,7 +718,7 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 		if candle.Close < e.lowerStrike && isRed {
 			ok, reason, sum3, latest := evaluateOI("BEARISH", e.lowerStrike)
 			if ok {
-				sig := &OIBreakoutSignal{
+				return triggerSignal(&OIBreakoutSignal{
 					Symbol:           e.cfg.Symbol,
 					Direction:        "BEARISH",
 					OptionType:       "PE",
@@ -715,22 +731,7 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 					OIReason:         reason,
 					OISumOrSpike:     sum3,
 					OILatestDelta:    latest,
-				}
-				e.pendingSignal = sig
-				e.emitAuditLocked(OIBreakoutAuditEvent{
-					EventTime:     closeTime,
-					SetupName:     "PE_RETRACE_1",
-					Decision:      "SIGNAL_TAKEN",
-					SpotPrice:     candle.Close,
-					LowerStrike:   e.lowerStrike,
-					UpperStrike:   e.upperStrike,
-					TargetStrike:  e.lowerStrike,
-					OISumOrSpike:  sum3,
-					OILatestDelta: latest,
-					Reason:        fmt.Sprintf("PE Retrace Rule 1 (#%d, %d/10c): Spot %.2f < %.0f & Bearish OI (%s)", e.putRetraceCount, e.putR1Candles, candle.Close, e.lowerStrike, reason),
-				})
-				e.resetRetracementsLocked()
-				return sig
+				}, fmt.Sprintf("PE Retrace Rule 1 (#%d, %d/10c): Spot %.2f < %.0f & Bearish OI (%s)", e.putRetraceCount, e.putR1Candles, candle.Close, e.lowerStrike, reason))
 			}
 			e.emitAuditLocked(OIBreakoutAuditEvent{
 				EventTime:     closeTime,
@@ -771,7 +772,7 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 			if candle.Close < e.lowerStrike && isRed {
 				ok, reason, sum3, latest := evaluateOI("BEARISH", e.lowerStrike)
 				if ok {
-					sig := &OIBreakoutSignal{
+					return triggerSignal(&OIBreakoutSignal{
 						Symbol:           e.cfg.Symbol,
 						Direction:        "BEARISH",
 						OptionType:       "PE",
@@ -784,20 +785,7 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 						OIReason:         reason,
 						OISumOrSpike:     sum3,
 						OILatestDelta:    latest,
-					}
-					e.pendingSignal = sig
-					e.emitAuditLocked(OIBreakoutAuditEvent{
-						EventTime:     closeTime,
-						SetupName:     "PE_RETRACE_1",
-						Decision:      "SIGNAL_TAKEN",
-						SpotPrice:     candle.Close,
-						TargetStrike:  e.lowerStrike,
-						OISumOrSpike:  sum3,
-						OILatestDelta: latest,
-						Reason:        fmt.Sprintf("PE Retrace Rule 1 same-candle (#%d): Spot %.2f < %.0f & Bearish OI (%s)", e.putRetraceCount, candle.Close, e.lowerStrike, reason),
-					})
-					e.resetRetracementsLocked()
-					return sig
+					}, fmt.Sprintf("PE Retrace Rule 1 same-candle (#%d): Spot %.2f < %.0f & Bearish OI (%s)", e.putRetraceCount, candle.Close, e.lowerStrike, reason))
 				}
 			}
 		}
@@ -821,7 +809,7 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 		} else if candle.High >= e.lowerStrike-5.0 && candle.Close < e.lowerStrike && isRed {
 			ok, reason, sum3, latest := evaluateOI("BEARISH", e.lowerStrike)
 			if ok {
-				sig := &OIBreakoutSignal{
+				return triggerSignal(&OIBreakoutSignal{
 					Symbol:           e.cfg.Symbol,
 					Direction:        "BEARISH",
 					OptionType:       "PE",
@@ -834,20 +822,7 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 					OIReason:         reason,
 					OISumOrSpike:     sum3,
 					OILatestDelta:    latest,
-				}
-				e.pendingSignal = sig
-				e.emitAuditLocked(OIBreakoutAuditEvent{
-					EventTime:     closeTime,
-					SetupName:     "PE_RETRACE_2",
-					Decision:      "SIGNAL_TAKEN",
-					SpotPrice:     candle.Close,
-					TargetStrike:  e.lowerStrike,
-					OISumOrSpike:  sum3,
-					OILatestDelta: latest,
-					Reason:        fmt.Sprintf("PE Retrace Rule 2: 5pt buffer retest at %.2f & Red close %.2f < %.0f (%s)", candle.High, candle.Close, e.lowerStrike, reason),
-				})
-				e.resetRetracementsLocked()
-				return sig
+				}, fmt.Sprintf("PE Retrace Rule 2: 5pt buffer retest at %.2f & Red close %.2f < %.0f (%s)", candle.High, candle.Close, e.lowerStrike, reason))
 			}
 			e.emitAuditLocked(OIBreakoutAuditEvent{
 				EventTime:     closeTime,
@@ -890,7 +865,7 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 		} else if candle.Close > e.upperStrike && isGreen {
 			ok, reason, sum3, latest := evaluateOI("BULLISH", e.upperStrike)
 			if ok {
-				sig := &OIBreakoutSignal{
+				return triggerSignal(&OIBreakoutSignal{
 					Symbol:           e.cfg.Symbol,
 					Direction:        "BULLISH",
 					OptionType:       "CE",
@@ -903,22 +878,7 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 					OIReason:         reason,
 					OISumOrSpike:     sum3,
 					OILatestDelta:    latest,
-				}
-				e.pendingSignal = sig
-				e.emitAuditLocked(OIBreakoutAuditEvent{
-					EventTime:     closeTime,
-					SetupName:     "CE_RETRACE_1",
-					Decision:      "SIGNAL_TAKEN",
-					SpotPrice:     candle.Close,
-					LowerStrike:   e.lowerStrike,
-					UpperStrike:   e.upperStrike,
-					TargetStrike:  e.upperStrike,
-					OISumOrSpike:  sum3,
-					OILatestDelta: latest,
-					Reason:        fmt.Sprintf("CE Retrace Rule 1 (#%d, %d/10c): Green close %.2f > %.0f & Bullish 3-Strike OI (%s)", e.callRetraceCount, e.callR1Candles, candle.Close, e.upperStrike, reason),
-				})
-				e.resetRetracementsLocked()
-				return sig
+				}, fmt.Sprintf("CE Retrace Rule 1 (#%d, %d/10c): Green close %.2f > %.0f & Bullish 3-Strike OI (%s)", e.callRetraceCount, e.callR1Candles, candle.Close, e.upperStrike, reason))
 			}
 			e.emitAuditLocked(OIBreakoutAuditEvent{
 				EventTime:     closeTime,
@@ -976,7 +936,7 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 		} else if candle.Low <= e.upperStrike+5.0 && candle.Close > e.upperStrike && isGreen {
 			ok, reason, sum3, latest := evaluateOI("BULLISH", e.upperStrike)
 			if ok {
-				sig := &OIBreakoutSignal{
+				return triggerSignal(&OIBreakoutSignal{
 					Symbol:           e.cfg.Symbol,
 					Direction:        "BULLISH",
 					OptionType:       "CE",
@@ -989,22 +949,7 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 					OIReason:         reason,
 					OISumOrSpike:     sum3,
 					OILatestDelta:    latest,
-				}
-				e.pendingSignal = sig
-				e.emitAuditLocked(OIBreakoutAuditEvent{
-					EventTime:     closeTime,
-					SetupName:     "CE_RETRACE_2",
-					Decision:      "SIGNAL_TAKEN",
-					SpotPrice:     candle.Close,
-					LowerStrike:   e.lowerStrike,
-					UpperStrike:   e.upperStrike,
-					TargetStrike:  e.upperStrike,
-					OISumOrSpike:  sum3,
-					OILatestDelta: latest,
-					Reason:        fmt.Sprintf("CE Retrace Rule 2: 5pt buffer retest at %.2f & Green close %.2f > %.0f (%s)", candle.Low, candle.Close, e.upperStrike, reason),
-				})
-				e.resetRetracementsLocked()
-				return sig
+				}, fmt.Sprintf("CE Retrace Rule 2: 5pt buffer retest at %.2f & Green close %.2f > %.0f (%s)", candle.Low, candle.Close, e.upperStrike, reason))
 			}
 			e.emitAuditLocked(OIBreakoutAuditEvent{
 				EventTime:     closeTime,

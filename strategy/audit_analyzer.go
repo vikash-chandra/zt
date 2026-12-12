@@ -5851,6 +5851,7 @@ func (a *AuditAnalyzer) replayOptionsOIBreakout(ctx context.Context, symbol, dat
 			if dbCfg.LastNewTradeTime != "" {
 				engCfg.LastNewTradeTime = data.NormalizeTimeHHMMSS(dbCfg.LastNewTradeTime)
 			}
+			engCfg.InvertOptionType = dbCfg.OIInvertOption
 		}
 	}
 

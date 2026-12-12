@@ -71,6 +71,7 @@ func main() {
 
 	ctx := context.Background()
 	engCfg := strategy.DefaultOIBreakoutConfig(spec.Name)
+	engCfg.InvertOptionType = *inverseMode
 	eng := strategy.NewOIBreakoutEngine(engCfg)
 	oiBuf := data.NewOIDeltaBuffer(cfg.Options.OIIntervalMin)
 
@@ -139,16 +140,6 @@ func main() {
 			// Execute pending signal at next 1m candle open (zero lookahead)
 			if pendingEntry != nil {
 				if ok, _ := mgr.CanOpenNewTrade(); ok {
-					optType := pendingEntry.OptionType
-					setupName := pendingEntry.SetupName
-					if *inverseMode {
-						if optType == "PE" {
-							optType = "CE"
-						} else {
-							optType = "PE"
-						}
-						setupName = setupName + "_INV"
-					}
 					basePrem := 150.0
 					if *strikeMode == "1_ITM" {
 						basePrem = 195.0
@@ -156,8 +147,8 @@ func main() {
 					entryPrem := basePrem + *slippage
 					mgr.OpenPosition(
 						fmt.Sprintf("BT-%s-%d", dateStr, i),
-						fmt.Sprintf("%s%.0f%s", spec.CleanPrefix, pendingEntry.TargetStrike, optType),
-						spec.OptionsExchange, dateStr, optType, setupName,
+						fmt.Sprintf("%s%.0f%s", spec.CleanPrefix, pendingEntry.TargetStrike, pendingEntry.OptionType),
+						spec.OptionsExchange, dateStr, pendingEntry.OptionType, pendingEntry.SetupName,
 						spec.BaseLotSize, spec.BaseLotSize, entryPrem, c.Open, cTime,
 					)
 					eng.SetInPosition(true)

@@ -272,6 +272,7 @@ type OptionsConfig struct {
 	OICEBMinBodyPct          float64
 	OIStrikeMode             string // "ATM" or "1_ITM"
 	OIRollover0DTE           bool
+	OIInvertOption           bool    // Buy CE on Put setup, PE on Call setup
 	OISpotSLPoints           float64 // +/- 30 index points from entry spot
 	OIGannTargetLevel        int     // 1..5 (0 = trail only, no fixed Gann exit)
 	OIGannPartialPct         float64 // e.g. 50% partial book at Gann Level 1
@@ -535,6 +536,7 @@ func Load() (*Settings, error) {
 			OICEBMinBodyPct:          getEnvOrDefaultFloat("OPT_OI_CE_B_MIN_BODY_PCT", 0.60),
 			OIStrikeMode:             getEnvOrDefault("OPT_OI_STRIKE_MODE", "1_ITM"),
 			OIRollover0DTE:           getEnvOrDefaultBool("OPT_OI_ROLLOVER_0DTE", true),
+			OIInvertOption:           getEnvOrDefaultBool("OPT_OI_INVERT_OPTION", false),
 			OISpotSLPoints:           getEnvOrDefaultFloat("OPT_OI_SPOT_SL_POINTS", 30.0),
 			OIGannTargetLevel:        getEnvOrDefaultInt("OPT_OI_GANN_TARGET_LEVEL", 2),
 			OIGannPartialPct:         getEnvOrDefaultFloat("OPT_OI_GANN_PARTIAL_PCT", 50.0),

@@ -247,4 +247,24 @@ func TestOIBreakoutEngine_CallRulesAndLimits(t *testing.T) {
 			}
 		}
 	})
+
+	// 17. InvertOptionType (Put setup -> CE, Call setup -> PE)
+	t.Run("InvertOptionType Flips CE and PE", func(t *testing.T) {
+		cfg := DefaultOIBreakoutConfig("NIFTY 50")
+		cfg.InvertOptionType = true
+		eng := NewOIBreakoutEngine(cfg)
+		eng.On1mCandleClose(&data.Candle{Time: day.Add(6 * time.Minute), Open: 25820, High: 25825, Low: 25805, Close: 25810}, oiPass)
+		sigPEInv := eng.On1mCandleClose(&data.Candle{Time: day.Add(7 * time.Minute), Open: 25808, High: 25810, Low: 25790, Close: 25792}, oiPass)
+		if sigPEInv == nil || sigPEInv.OptionType != "CE" || sigPEInv.SetupName != "PE_BREAKDOWN_INV" {
+			t.Fatalf("expected PE_BREAKDOWN_INV -> CE, got %+v", sigPEInv)
+		}
+
+		eng2 := NewOIBreakoutEngine(cfg)
+		eng2.On1mCandleClose(&data.Candle{Time: day.Add(6 * time.Minute), Open: 25880, High: 25890, Low: 25875, Close: 25885}, oiPass)
+		eng2.On1mCandleClose(&data.Candle{Time: day.Add(7 * time.Minute), Open: 25888, High: 25901, Low: 25885, Close: 25892}, oiPass)
+		sigCEInv := eng2.On1mCandleClose(&data.Candle{Time: day.Add(8 * time.Minute), Open: 25890, High: 25915, Low: 25888, Close: 25910}, oiPass)
+		if sigCEInv == nil || sigCEInv.OptionType != "PE" || sigCEInv.SetupName != "CE_RETRACE_1_INV" {
+			t.Fatalf("expected CE_RETRACE_1_INV -> PE, got %+v", sigCEInv)
+		}
+	})
 }

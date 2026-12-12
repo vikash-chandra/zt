@@ -24908,6 +24908,7 @@
             setChk('opt-oi-is-live', cfg.oi_is_live);
             setVal('opt-oi-strike-mode', cfg.oi_strike_mode, '1_ITM');
             setChk('opt-oi-rollover-0dte', cfg.oi_rollover_0dte !== false);
+            setChk('opt-oi-invert-option', !!cfg.oi_invert_option);
             setVal('opt-oi-base-lot', cfg.oi_base_lot_size, 0);
             setVal('opt-oi-max-trades', cfg.oi_max_trades_per_day, 4);
             setVal('opt-oi-expiry-type', cfg.oi_expiry_type, 'WEEKLY');
@@ -25181,6 +25182,7 @@
             cfg.oi_is_live = getChk('opt-oi-is-live');
             cfg.oi_strike_mode = document.getElementById('opt-oi-strike-mode')?.value || '1_ITM';
             cfg.oi_rollover_0dte = getChk('opt-oi-rollover-0dte');
+            cfg.oi_invert_option = getChk('opt-oi-invert-option');
             cfg.oi_base_lot_size = parseIntVal(document.getElementById('opt-oi-base-lot'), 0);
             cfg.oi_max_trades_per_day = parseIntVal(document.getElementById('opt-oi-max-trades'), 4);
             cfg.oi_expiry_type = document.getElementById('opt-oi-expiry-type')?.value || 'WEEKLY';
@@ -29222,6 +29224,12 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                                 class="row-subtext">Roll to next expiry on expiry day</span></div>
                                         <label class="kite-switch"><input type="checkbox"
                                                 id="opt-oi-rollover-0dte"><span class="kite-slider"></span></label>
+                                    </div>
+                                    <div class="kite-form-row">
+                                        <div class="row-text"><span class="row-label">Opposite Option Mode (CE↔PE)</span><span
+                                                class="row-subtext">Buy CE on Put formation &amp; PE on Call formation</span></div>
+                                        <label class="kite-switch"><input type="checkbox"
+                                                id="opt-oi-invert-option"><span class="kite-slider"></span></label>
                                     </div>
                                 </div>
 

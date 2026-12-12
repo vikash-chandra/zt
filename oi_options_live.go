@@ -154,6 +154,7 @@ func (tb *TradingBot) buildOIOptionsConfigs(spec *data.IndexSpec, idxCfg *data.O
 		if o.OILastNewTradeTime != "" {
 			engCfg.LastNewTradeTime = o.OILastNewTradeTime
 		}
+		engCfg.InvertOptionType = o.OIInvertOption
 		if o.OIBaseLotSize > 0 {
 			riskCfg.BaseLotSize = o.OIBaseLotSize
 		}
@@ -232,6 +233,7 @@ func (tb *TradingBot) buildOIOptionsConfigs(spec *data.IndexSpec, idxCfg *data.O
 		if idxCfg.OILastNewTradeTime != "" {
 			engCfg.LastNewTradeTime = idxCfg.OILastNewTradeTime
 		}
+		engCfg.InvertOptionType = idxCfg.OIInvertOption
 		if idxCfg.OIBaseLotSize > 0 {
 			riskCfg.BaseLotSize = idxCfg.OIBaseLotSize
 		}
