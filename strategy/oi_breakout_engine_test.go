@@ -115,3 +115,42 @@ func TestOIBreakoutEngine_ResistanceTrade_Retest(t *testing.T) {
 		t.Fatalf("expected RESISTANCE_TRADE CE at 24200, got %+v", sig)
 	}
 }
+
+func TestOIBreakoutEngine_AuditDecisions(t *testing.T) {
+	eng := NewOIBreakoutEngine(DefaultOIBreakoutConfig("NIFTY 50"))
+	day := time.Date(2026, 11, 27, 9, 15, 0, 0, data.ISTLocation)
+
+	var events []OIBreakoutAuditEvent
+	eng.SetAuditHandler(func(ev OIBreakoutAuditEvent) {
+		events = append(events, ev)
+	})
+
+	// 1. Outside window (09:15 close 09:16 < 09:21) -> SKIPPED_GUARD
+	oiFail := &mockOIProvider{pass: false, reason: "bearish OI sum 400000 < 1500000", sum: 400000, latest: 200000}
+	eng.On1mCandleClose(&data.Candle{Time: day, Open: 24150, High: 24160, Low: 24140, Close: 24155}, oiFail)
+
+	// 2. Inside window (09:22), PE Breakdown price triggers (24090 <= 24095) but OI fails -> SKIPPED_OI_FILTER
+	eng.On1mCandleClose(&data.Candle{Time: day.Add(7 * time.Minute), Open: 24110, High: 24115, Low: 24088, Close: 24090}, oiFail)
+
+	// 3. Resistance Trade armed -> weak candle -> strong green retest with OI pass -> SIGNAL_TAKEN
+	oiPass := &mockOIProvider{pass: true, reason: "3-bar bullish sum 1750000 >= 1500000", sum: 1750000, latest: 650000}
+	eng.On1mCandleClose(&data.Candle{Time: day.Add(8 * time.Minute), Open: 24195, High: 24220, Low: 24192, Close: 24215}, oiPass)
+	eng.On1mCandleClose(&data.Candle{Time: day.Add(9 * time.Minute), Open: 24210, High: 24212, Low: 24199, Close: 24205}, oiPass)
+	sig := eng.On1mCandleClose(&data.Candle{Time: day.Add(10 * time.Minute), Open: 24202, High: 24218, Low: 24199, Close: 24216}, oiPass)
+	if sig == nil || sig.SetupName != "RESISTANCE_TRADE" {
+		t.Fatalf("expected RESISTANCE_TRADE signal, got %+v", sig)
+	}
+
+	decisions := map[string]bool{}
+	for _, ev := range events {
+		decisions[ev.Decision] = true
+	}
+	for _, want := range []string{"SKIPPED_GUARD", "SKIPPED_OI_FILTER", "STATE_TRANSITION", "SIGNAL_TAKEN"} {
+		if !decisions[want] {
+			t.Fatalf("expected audit decision %s to be recorded, got %+v", want, decisions)
+		}
+	}
+	if len(eng.GetRecentAuditEvents()) != len(events) {
+		t.Fatalf("expected recent audit ring buffer length %d, got %d", len(events), len(eng.GetRecentAuditEvents()))
+	}
+}

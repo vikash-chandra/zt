@@ -4079,6 +4079,7 @@ func (tb *TradingBot) startWebDashboard() {
 	mux.HandleFunc("/api/positions", tb.handleActivePositions)
 	mux.HandleFunc("/api/options/state", tb.handleOptionsState)
 	mux.HandleFunc("/api/options/oi/state", tb.handleOIOptionsState)
+	mux.HandleFunc("/api/options/oi/audit", tb.handleOIOptionsAudit)
 	mux.HandleFunc("/api/options/indices", tb.handleOptionsIndices)
 	mux.HandleFunc("/api/options/reset", tb.handleOptionsReset)
 	mux.HandleFunc("/api/options/trade/trailing-sl", tb.handleOptionsTradeTrailingSL)

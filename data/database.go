@@ -405,6 +405,26 @@ func (d *Database) InitSchema() error {
 	CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs (created_at DESC);
 	CREATE INDEX IF NOT EXISTS idx_audit_logs_user ON audit_logs (user_id);
 
+	CREATE TABLE IF NOT EXISTS oi_breakout_audit_logs (
+		id BIGSERIAL PRIMARY KEY,
+		trade_date DATE NOT NULL,
+		event_time TIMESTAMPTZ NOT NULL,
+		symbol VARCHAR(32) NOT NULL,
+		setup_name VARCHAR(32) NOT NULL,
+		decision VARCHAR(32) NOT NULL,
+		spot_price DOUBLE PRECISION NOT NULL DEFAULT 0,
+		lower_strike DOUBLE PRECISION NOT NULL DEFAULT 0,
+		upper_strike DOUBLE PRECISION NOT NULL DEFAULT 0,
+		target_strike DOUBLE PRECISION NOT NULL DEFAULT 0,
+		oi_sum_or_spike BIGINT NOT NULL DEFAULT 0,
+		oi_latest_delta BIGINT NOT NULL DEFAULT 0,
+		oi_threshold BIGINT NOT NULL DEFAULT 0,
+		reason TEXT NOT NULL,
+		details_json TEXT NOT NULL DEFAULT '{}',
+		created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+	);
+	CREATE INDEX IF NOT EXISTS idx_oi_audit_date_sym_time ON oi_breakout_audit_logs (trade_date, symbol, event_time DESC);
+
 	CREATE TABLE IF NOT EXISTS daily_volume_baselines (
 		symbol VARCHAR(50) NOT NULL,
 		date DATE NOT NULL,

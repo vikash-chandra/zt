@@ -96,6 +96,22 @@ type OIBreakoutStateSnapshot struct {
 	PendingSetupName   string  `json:"pending_setup_name,omitempty"`
 }
 
+// OIBreakoutAuditEvent captures every setup evaluation, state transition, OI filter rejection, and signal taken.
+type OIBreakoutAuditEvent struct {
+	EventTime     time.Time `json:"event_time"`
+	Symbol        string    `json:"symbol"`
+	SetupName     string    `json:"setup_name"`     // PE_BREAKDOWN, SUPPORT_TRADE, RESISTANCE_TRADE, SYSTEM, BOX_SHIFT
+	Decision      string    `json:"decision"`       // SIGNAL_TAKEN, SKIPPED_OI_FILTER, STATE_TRANSITION, SKIPPED_GUARD, BOX_SHIFT
+	SpotPrice     float64   `json:"spot_price"`
+	LowerStrike   float64   `json:"lower_strike"`
+	UpperStrike   float64   `json:"upper_strike"`
+	TargetStrike  float64   `json:"target_strike"`
+	OISumOrSpike  int64     `json:"oi_sum_or_spike"`
+	OILatestDelta int64     `json:"oi_latest_delta"`
+	OIThreshold   int64     `json:"oi_threshold"`
+	Reason        string    `json:"reason"`
+}
+
 // OIBreakoutEngine implements the lookahead-free 1m spot + 3m OI state machine for a single symbol.
 type OIBreakoutEngine struct {
 	mu  sync.RWMutex
@@ -119,6 +135,10 @@ type OIBreakoutEngine struct {
 	inPosition        bool
 	cooldownRemaining int
 	pendingSignal     *OIBreakoutSignal
+
+	lastGuardKey string
+	auditHandler func(OIBreakoutAuditEvent)
+	recentAudit  []OIBreakoutAuditEvent
 }
 
 // NewOIBreakoutEngine creates a new state machine for the configured symbol.
@@ -251,6 +271,45 @@ func (e *OIBreakoutEngine) resetDailyLocked(day string) {
 	e.resistanceTouched = false
 	e.cooldownRemaining = 0
 	e.pendingSignal = nil
+	e.lastGuardKey = ""
+}
+
+// SetAuditHandler registers a callback invoked asynchronously/inline whenever an audit event occurs.
+func (e *OIBreakoutEngine) SetAuditHandler(fn func(OIBreakoutAuditEvent)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.auditHandler = fn
+}
+
+// GetRecentAuditEvents returns a copy of the most recent in-memory audit events (up to 200).
+func (e *OIBreakoutEngine) GetRecentAuditEvents() []OIBreakoutAuditEvent {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	out := make([]OIBreakoutAuditEvent, len(e.recentAudit))
+	copy(out, e.recentAudit)
+	return out
+}
+
+func (e *OIBreakoutEngine) emitAuditLocked(ev OIBreakoutAuditEvent) {
+	if ev.Symbol == "" {
+		ev.Symbol = e.cfg.Symbol
+	}
+	if ev.LowerStrike == 0 {
+		ev.LowerStrike = e.lowerStrike
+	}
+	if ev.UpperStrike == 0 {
+		ev.UpperStrike = e.upperStrike
+	}
+	if ev.OIThreshold == 0 {
+		ev.OIThreshold = e.cfg.OIThreshold
+	}
+	e.recentAudit = append(e.recentAudit, ev)
+	if len(e.recentAudit) > 200 {
+		e.recentAudit = e.recentAudit[len(e.recentAudit)-200:]
+	}
+	if e.auditHandler != nil {
+		e.auditHandler(ev)
+	}
 }
 
 // SetInPosition updates whether an active option position is open for this symbol.
@@ -333,6 +392,7 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 
 	// 2. Dynamic Range Shift (+/- SHIFT_BUFFER beyond active box)
 	shifted := false
+	prevLower, prevUpper := e.lowerStrike, e.upperStrike
 	for candle.Close > e.upperStrike+e.cfg.ShiftBuffer {
 		e.lowerStrike += e.cfg.StrikeStep
 		e.upperStrike += e.cfg.StrikeStep
@@ -350,21 +410,59 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 		e.resistanceState = "IDLE"
 		e.resistanceCandles = 0
 		e.resistanceTouched = false
-	}
-
-	// 3. Guard: skip setup evaluation if in position, cooling down, pending signal, or outside entry window
-	if e.inPosition || e.cooldownRemaining > 0 || e.pendingSignal != nil {
-		return nil
+		e.emitAuditLocked(OIBreakoutAuditEvent{
+			EventTime: cTime.Add(1 * time.Minute),
+			SetupName: "BOX_SHIFT",
+			Decision:  "BOX_SHIFT",
+			SpotPrice: candle.Close,
+			Reason:    fmt.Sprintf("Box shifted from %.0f-%.0f to %.0f-%.0f (Spot %.2f crossed ±%.0f buffer)", prevLower, prevUpper, e.lowerStrike, e.upperStrike, candle.Close, e.cfg.ShiftBuffer),
+		})
 	}
 
 	// Candle close timestamp = candle.Time + 1 minute (since Candle.Time is candle start)
 	closeTime := cTime.Add(1 * time.Minute)
+
+	// 3. Guard: skip setup evaluation if in position, cooling down, pending signal, or outside entry window
+	if e.inPosition || e.cooldownRemaining > 0 || e.pendingSignal != nil {
+		guardKey := "IN_POSITION"
+		guardReason := "Skipped: active OI Breakout position is already open"
+		if e.pendingSignal != nil {
+			guardKey = "PENDING_SIGNAL"
+			guardReason = fmt.Sprintf("Skipped: %s signal already queued for next 1m open", e.pendingSignal.SetupName)
+		} else if e.cooldownRemaining > 0 {
+			guardKey = "COOLDOWN"
+			guardReason = fmt.Sprintf("Skipped: re-entry cooldown active (%d candles remaining)", e.cooldownRemaining)
+		}
+		if e.lastGuardKey != guardKey {
+			e.lastGuardKey = guardKey
+			e.emitAuditLocked(OIBreakoutAuditEvent{
+				EventTime: closeTime,
+				SetupName: "SYSTEM",
+				Decision:  "SKIPPED_GUARD",
+				SpotPrice: candle.Close,
+				Reason:    guardReason,
+			})
+		}
+		return nil
+	}
+
 	secOfDay := closeTime.Hour()*3600 + closeTime.Minute()*60 + closeTime.Second()
 	startSec := data.ParseTimeToSeconds(e.cfg.TradeStartTime)
 	endSec := data.ParseTimeToSeconds(e.cfg.LastNewTradeTime)
 	if secOfDay < startSec || secOfDay > endSec {
+		if e.lastGuardKey != "OUTSIDE_WINDOW" {
+			e.lastGuardKey = "OUTSIDE_WINDOW"
+			e.emitAuditLocked(OIBreakoutAuditEvent{
+				EventTime: closeTime,
+				SetupName: "SYSTEM",
+				Decision:  "SKIPPED_GUARD",
+				SpotPrice: candle.Close,
+				Reason:    fmt.Sprintf("Skipped: candle close %s outside trading window (%s - %s)", closeTime.Format("15:04:05"), e.cfg.TradeStartTime, e.cfg.LastNewTradeTime),
+			})
+		}
 		return nil
 	}
+	e.lastGuardKey = ""
 
 	if oiProvider == nil {
 		return nil
@@ -392,8 +490,28 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 				OILatestDelta:    latest,
 			}
 			e.pendingSignal = sig
+			e.emitAuditLocked(OIBreakoutAuditEvent{
+				EventTime:     closeTime,
+				SetupName:     "PE_BREAKDOWN",
+				Decision:      "SIGNAL_TAKEN",
+				SpotPrice:     candle.Close,
+				TargetStrike:  e.lowerStrike,
+				OISumOrSpike:  sumOrSpike,
+				OILatestDelta: latest,
+				Reason:        fmt.Sprintf("PE Breakdown confirmed: Spot %.2f <= %.0f (-%.0f pts) & Bearish OI confirmed (%s)", candle.Close, e.lowerStrike-e.cfg.PEBreakdownMin, e.cfg.PEBreakdownMin, reason),
+			})
 			return sig
 		}
+		e.emitAuditLocked(OIBreakoutAuditEvent{
+			EventTime:     closeTime,
+			SetupName:     "PE_BREAKDOWN",
+			Decision:      "SKIPPED_OI_FILTER",
+			SpotPrice:     candle.Close,
+			TargetStrike:  e.lowerStrike,
+			OISumOrSpike:  sumOrSpike,
+			OILatestDelta: latest,
+			Reason:        fmt.Sprintf("PE Breakdown price triggered (Spot %.2f <= %.0f) but rejected by Bearish OI filter: %s", candle.Close, e.lowerStrike-e.cfg.PEBreakdownMin, reason),
+		})
 	}
 
 	// 5. Setup 2: Support Trade (formerly Setup A — Touch UPPER_STRIKE, pullback <= 50 pts for >= 20 candles, reclaim <= +20 pts -> Buy CE)
@@ -402,6 +520,14 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 			e.supportState = "RETRACING"
 			e.supportCandles = 0
 			e.supportMinLow = candle.Low
+			e.emitAuditLocked(OIBreakoutAuditEvent{
+				EventTime:    closeTime,
+				SetupName:    "SUPPORT_TRADE",
+				Decision:     "STATE_TRANSITION",
+				SpotPrice:    candle.Close,
+				TargetStrike: e.upperStrike,
+				Reason:       fmt.Sprintf("Support Trade armed (RETRACING): High %.2f touched %.0f zone & closed <= %.0f", candle.High, e.upperStrike-e.cfg.SupportTouchBuffer, e.upperStrike),
+			})
 		}
 	} else if e.supportState == "RETRACING" {
 		e.supportCandles++
@@ -410,10 +536,26 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 		}
 		pullback := e.upperStrike - e.supportMinLow
 		if pullback > e.cfg.SupportMaxPullback {
+			e.emitAuditLocked(OIBreakoutAuditEvent{
+				EventTime:    closeTime,
+				SetupName:    "SUPPORT_TRADE",
+				Decision:     "STATE_TRANSITION",
+				SpotPrice:    candle.Close,
+				TargetStrike: e.upperStrike,
+				Reason:       fmt.Sprintf("Support Trade aborted: pullback %.2f pts exceeded max %.0f pts (MinLow %.2f)", pullback, e.cfg.SupportMaxPullback, e.supportMinLow),
+			})
 			e.supportState = "IDLE"
 			e.supportCandles = 0
 			e.supportMinLow = 0
 		} else if e.supportCandles < e.cfg.SupportMinRetraceCandles && candle.Close > e.upperStrike+e.cfg.SupportMaxCloseAbove {
+			e.emitAuditLocked(OIBreakoutAuditEvent{
+				EventTime:    closeTime,
+				SetupName:    "SUPPORT_TRADE",
+				Decision:     "STATE_TRANSITION",
+				SpotPrice:    candle.Close,
+				TargetStrike: e.upperStrike,
+				Reason:       fmt.Sprintf("Support Trade aborted: early breakout after %d/%d candles (Close %.2f > %.0f)", e.supportCandles, e.cfg.SupportMinRetraceCandles, candle.Close, e.upperStrike+e.cfg.SupportMaxCloseAbove),
+			})
 			e.supportState = "IDLE"
 			e.supportCandles = 0
 			e.supportMinLow = 0
@@ -440,11 +582,31 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 					OILatestDelta:    latest,
 				}
 				e.pendingSignal = sig
+				e.emitAuditLocked(OIBreakoutAuditEvent{
+					EventTime:     closeTime,
+					SetupName:     "SUPPORT_TRADE",
+					Decision:      "SIGNAL_TAKEN",
+					SpotPrice:     candle.Close,
+					TargetStrike:  e.upperStrike,
+					OISumOrSpike:  sumOrSpike,
+					OILatestDelta: latest,
+					Reason:        fmt.Sprintf("Support Trade confirmed after %d candles (pullback %.2f pts, Close %.2f > %.0f): %s", e.supportCandles, pullback, candle.Close, e.upperStrike, reason),
+				})
 				e.supportState = "IDLE"
 				e.supportCandles = 0
 				e.supportMinLow = 0
 				return sig
 			}
+			e.emitAuditLocked(OIBreakoutAuditEvent{
+				EventTime:     closeTime,
+				SetupName:     "SUPPORT_TRADE",
+				Decision:      "SKIPPED_OI_FILTER",
+				SpotPrice:     candle.Close,
+				TargetStrike:  e.upperStrike,
+				OISumOrSpike:  sumOrSpike,
+				OILatestDelta: latest,
+				Reason:        fmt.Sprintf("Support Trade reclaim triggered (%d candles, Close %.2f) but rejected by Bullish OI filter: %s", e.supportCandles, candle.Close, reason),
+			})
 		}
 	}
 
@@ -454,10 +616,26 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 			e.resistanceState = "RETESTING"
 			e.resistanceCandles = 0
 			e.resistanceTouched = false
+			e.emitAuditLocked(OIBreakoutAuditEvent{
+				EventTime:    closeTime,
+				SetupName:    "RESISTANCE_TRADE",
+				Decision:     "STATE_TRANSITION",
+				SpotPrice:    candle.Close,
+				TargetStrike: e.upperStrike,
+				Reason:       fmt.Sprintf("Resistance Trade armed (RETESTING): Spot %.2f broke above %.0f (<= +%.0f pts)", candle.Close, e.upperStrike, e.cfg.ResistanceMaxBreakout),
+			})
 		}
 	} else if e.resistanceState == "RETESTING" {
 		e.resistanceCandles++
 		if candle.High > e.upperStrike+e.cfg.ResistanceMaxBreakout {
+			e.emitAuditLocked(OIBreakoutAuditEvent{
+				EventTime:    closeTime,
+				SetupName:    "RESISTANCE_TRADE",
+				Decision:     "STATE_TRANSITION",
+				SpotPrice:    candle.Close,
+				TargetStrike: e.upperStrike,
+				Reason:       fmt.Sprintf("Resistance Trade aborted: High %.2f overextended above %.0f (+%.0f pts)", candle.High, e.upperStrike+e.cfg.ResistanceMaxBreakout, e.cfg.ResistanceMaxBreakout),
+			})
 			e.resistanceState = "IDLE"
 			e.resistanceCandles = 0
 			e.resistanceTouched = false
@@ -466,10 +644,14 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 				e.resistanceTouched = true
 			}
 			rng := candle.High - candle.Low
+			bodyPct := 0.0
+			if rng > 0 {
+				bodyPct = (candle.Close - candle.Open) / rng
+			}
 			isStrongGreen := candle.Close > candle.Open &&
 				candle.Close > e.upperStrike &&
 				rng > 0 &&
-				((candle.Close - candle.Open) / rng) >= e.cfg.ResistanceMinBodyPct
+				bodyPct >= e.cfg.ResistanceMinBodyPct
 
 			if e.resistanceTouched && isStrongGreen {
 				ok, reason, sumOrSpike, latest := oiProvider.EvaluateOIFilter(
@@ -492,14 +674,51 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 						OILatestDelta:    latest,
 					}
 					e.pendingSignal = sig
+					e.emitAuditLocked(OIBreakoutAuditEvent{
+						EventTime:     closeTime,
+						SetupName:     "RESISTANCE_TRADE",
+						Decision:      "SIGNAL_TAKEN",
+						SpotPrice:     candle.Close,
+						TargetStrike:  e.upperStrike,
+						OISumOrSpike:  sumOrSpike,
+						OILatestDelta: latest,
+						Reason:        fmt.Sprintf("Resistance Trade confirmed on retest candle %d/%d (body %.0f%% >= %.0f%%, Close %.2f > %.0f): %s", e.resistanceCandles, e.cfg.ResistanceRetestWindow, bodyPct*100, e.cfg.ResistanceMinBodyPct*100, candle.Close, e.upperStrike, reason),
+					})
 					e.resistanceState = "IDLE"
 					e.resistanceCandles = 0
 					e.resistanceTouched = false
 					return sig
 				}
+				e.emitAuditLocked(OIBreakoutAuditEvent{
+					EventTime:     closeTime,
+					SetupName:     "RESISTANCE_TRADE",
+					Decision:      "SKIPPED_OI_FILTER",
+					SpotPrice:     candle.Close,
+					TargetStrike:  e.upperStrike,
+					OISumOrSpike:  sumOrSpike,
+					OILatestDelta: latest,
+					Reason:        fmt.Sprintf("Resistance Trade retest triggered (body %.0f%%, Close %.2f) but rejected by Bullish OI filter: %s", bodyPct*100, candle.Close, reason),
+				})
+			} else if e.resistanceTouched && !isStrongGreen {
+				e.emitAuditLocked(OIBreakoutAuditEvent{
+					EventTime:    closeTime,
+					SetupName:    "RESISTANCE_TRADE",
+					Decision:     "STATE_TRANSITION",
+					SpotPrice:    candle.Close,
+					TargetStrike: e.upperStrike,
+					Reason:       fmt.Sprintf("Resistance Trade retest touched %.0f (candle %d/%d) but candle weak/red (body %.0f%% < %.0f%% or Close <= %.0f)", e.upperStrike, e.resistanceCandles, e.cfg.ResistanceRetestWindow, bodyPct*100, e.cfg.ResistanceMinBodyPct*100, e.upperStrike),
+				})
 			}
 
 			if e.resistanceCandles >= e.cfg.ResistanceRetestWindow {
+				e.emitAuditLocked(OIBreakoutAuditEvent{
+					EventTime:    closeTime,
+					SetupName:    "RESISTANCE_TRADE",
+					Decision:     "STATE_TRANSITION",
+					SpotPrice:    candle.Close,
+					TargetStrike: e.upperStrike,
+					Reason:       fmt.Sprintf("Resistance Trade expired after %d retest candles without confirmed entry (touched=%v)", e.resistanceCandles, e.resistanceTouched),
+				})
 				e.resistanceState = "IDLE"
 				e.resistanceCandles = 0
 				e.resistanceTouched = false

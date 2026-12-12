@@ -5179,3 +5179,87 @@ func (d *Database) GetLatestFIIDIIParticipants(ctx context.Context, dateStr stri
 	}
 	return out, nil
 }
+
+// OIBreakoutAuditLog represents one recorded OI Breakout (1m/3m) decision or execution event.
+type OIBreakoutAuditLog struct {
+	ID            int64     `json:"id"`
+	TradeDate     string    `json:"trade_date"`
+	EventTime     time.Time `json:"event_time"`
+	EventTimeIST  string    `json:"event_time_ist"`
+	Symbol        string    `json:"symbol"`
+	SetupName     string    `json:"setup_name"`
+	Decision      string    `json:"decision"`
+	SpotPrice     float64   `json:"spot_price"`
+	LowerStrike   float64   `json:"lower_strike"`
+	UpperStrike   float64   `json:"upper_strike"`
+	TargetStrike  float64   `json:"target_strike"`
+	OISumOrSpike  int64     `json:"oi_sum_or_spike"`
+	OILatestDelta int64     `json:"oi_latest_delta"`
+	OIThreshold   int64     `json:"oi_threshold"`
+	Reason        string    `json:"reason"`
+	DetailsJSON   string    `json:"details_json,omitempty"`
+}
+
+// InsertOIBreakoutAuditLog persists a single OI Breakout decision or execution audit event.
+func (d *Database) InsertOIBreakoutAuditLog(ctx context.Context, a *OIBreakoutAuditLog) error {
+	if d == nil || d.conn == nil || a == nil {
+		return nil
+	}
+	evTime := NormalizeToIST(a.EventTime)
+	tradeDate := a.TradeDate
+	if tradeDate == "" {
+		tradeDate = evTime.Format("2006-01-02")
+	}
+	details := a.DetailsJSON
+	if details == "" {
+		details = "{}"
+	}
+	_, err := d.conn.ExecContext(ctx, `
+		INSERT INTO oi_breakout_audit_logs
+			(trade_date, event_time, symbol, setup_name, decision, spot_price, lower_strike, upper_strike, target_strike, oi_sum_or_spike, oi_latest_delta, oi_threshold, reason, details_json)
+		VALUES ($1::date, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+	`, tradeDate, evTime, a.Symbol, a.SetupName, a.Decision, a.SpotPrice, a.LowerStrike, a.UpperStrike, a.TargetStrike, a.OISumOrSpike, a.OILatestDelta, a.OIThreshold, a.Reason, details)
+	return err
+}
+
+// GetOIBreakoutAuditLogs queries persisted OI Breakout audit logs filtered by date, symbol, setup, and decision.
+func (d *Database) GetOIBreakoutAuditLogs(ctx context.Context, dateStr, symbol, setupFilter, decisionFilter string, limit int) ([]OIBreakoutAuditLog, error) {
+	if d == nil || d.conn == nil {
+		return nil, fmt.Errorf("database connection is nil")
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	rows, err := d.conn.QueryContext(ctx, `
+		SELECT id, trade_date::text, event_time, symbol, setup_name, decision,
+		       spot_price, lower_strike, upper_strike, target_strike,
+		       oi_sum_or_spike, oi_latest_delta, oi_threshold, reason, details_json
+		FROM oi_breakout_audit_logs
+		WHERE trade_date = $1::date
+		  AND ($2 = '' OR symbol = $2)
+		  AND ($3 = '' OR setup_name = $3)
+		  AND ($4 = '' OR decision = $4)
+		ORDER BY event_time DESC, id DESC
+		LIMIT $5
+	`, dateStr, symbol, setupFilter, decisionFilter, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []OIBreakoutAuditLog
+	for rows.Next() {
+		var r OIBreakoutAuditLog
+		if err := rows.Scan(
+			&r.ID, &r.TradeDate, &r.EventTime, &r.Symbol, &r.SetupName, &r.Decision,
+			&r.SpotPrice, &r.LowerStrike, &r.UpperStrike, &r.TargetStrike,
+			&r.OISumOrSpike, &r.OILatestDelta, &r.OIThreshold, &r.Reason, &r.DetailsJSON,
+		); err != nil {
+			return nil, err
+		}
+		r.EventTime = NormalizeToIST(r.EventTime)
+		r.EventTimeIST = r.EventTime.Format("15:04:05")
+		out = append(out, r)
+	}
+	return out, nil
+}

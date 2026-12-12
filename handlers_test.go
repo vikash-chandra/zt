@@ -622,4 +622,31 @@ func TestVolumeSpikeConfigAndAutoSelectionE2E(t *testing.T) {
 	}
 }
 
+func TestHandleOIOptionsAudit(t *testing.T) {
+	logger, _ := monitoring.NewLogger("info")
+	bot := &TradingBot{
+		cfg:    &config.Settings{},
+		ctx:    context.Background(),
+		logger: logger,
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/options/oi/audit?index=NIFTY%2050", nil)
+	w := httptest.NewRecorder()
+	bot.handleOIOptionsAudit(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp map[string]interface{}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("invalid JSON response: %v", err)
+	}
+	if resp["index_symbol"] != "NIFTY 50" {
+		t.Fatalf("expected index_symbol NIFTY 50, got %v", resp["index_symbol"])
+	}
+	if _, ok := resp["counts"]; !ok {
+		t.Fatalf("expected counts map in audit response")
+	}
+}
+
 

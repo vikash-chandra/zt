@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -46,6 +47,7 @@ func (tb *TradingBot) initOIOptionsSubsystem() {
 		idxCfg := tb.GetIndexConfig(spec.Name)
 		engCfg, riskCfg := tb.buildOIOptionsConfigs(spec, idxCfg)
 		eng := strategy.NewOIBreakoutEngine(engCfg)
+		eng.SetAuditHandler(tb.recordOIAuditEvent)
 		mgr := risk.NewOptionsBuyingManager(riskCfg, initBal)
 
 		if tb.db != nil {
@@ -381,7 +383,7 @@ func (tb *TradingBot) runOIOptionsBotLoop(loc *time.Location) {
 
 				// 1. Execute any pending signal from previous 1m candle close
 				if sig := eng.ConsumePendingSignal(); sig != nil {
-					if ok, _ := mgr.CanOpenNewTrade(); ok && spotLTP > 0 {
+					if ok, blockReason := mgr.CanOpenNewTrade(); ok && spotLTP > 0 {
 						strikeMode := idxCfg.OIStrikeMode
 						if strikeMode == "" {
 							strikeMode = "1_ITM"
@@ -435,6 +437,19 @@ func (tb *TradingBot) runOIOptionsBotLoop(loc *time.Location) {
 									}
 								}
 								eng.SetInPosition(true)
+								tb.recordOIAuditEvent(strategy.OIBreakoutAuditEvent{
+									EventTime:     nowIST,
+									Symbol:        spec.Name,
+									SetupName:     sig.SetupName,
+									Decision:      "TRADE_EXECUTED",
+									SpotPrice:     spotLTP,
+									LowerStrike:   sig.LowerStrike,
+									UpperStrike:   sig.UpperStrike,
+									TargetStrike:  sig.TargetStrike,
+									OISumOrSpike:  sig.OISumOrSpike,
+									OILatestDelta: sig.OILatestDelta,
+									Reason:        fmt.Sprintf("Executed BUY %s x %d @ ₹%.2f (Spot ₹%.2f | Live=%v | %s)", sel.OptionSymbol, qty, fillPrice, spotLTP, idxCfg.OIIsLive, sig.OIReason),
+								})
 								tb.logger.Info("[OI_BREAKOUT] Entered Option Buy", map[string]interface{}{
 									"index":   spec.Name,
 									"symbol":  sel.OptionSymbol,
@@ -445,6 +460,17 @@ func (tb *TradingBot) runOIOptionsBotLoop(loc *time.Location) {
 									"live":    idxCfg.OIIsLive,
 								})
 							} else {
+								tb.recordOIAuditEvent(strategy.OIBreakoutAuditEvent{
+									EventTime:    nowIST,
+									Symbol:       spec.Name,
+									SetupName:    sig.SetupName,
+									Decision:     "TRADE_BLOCKED",
+									SpotPrice:    spotLTP,
+									LowerStrike:  sig.LowerStrike,
+									UpperStrike:  sig.UpperStrike,
+									TargetStrike: sig.TargetStrike,
+									Reason:       fmt.Sprintf("Entry order failed for %s: %v", sel.OptionSymbol, ordErr),
+								})
 								tb.logger.Error("[OI_BREAKOUT] Entry order failed after max retries", map[string]interface{}{
 									"index":   spec.Name,
 									"symbol":  sel.OptionSymbol,
@@ -452,7 +478,34 @@ func (tb *TradingBot) runOIOptionsBotLoop(loc *time.Location) {
 									"error":   ordErr.Error(),
 								})
 							}
+						} else {
+							tb.recordOIAuditEvent(strategy.OIBreakoutAuditEvent{
+								EventTime:    nowIST,
+								Symbol:       spec.Name,
+								SetupName:    sig.SetupName,
+								Decision:     "TRADE_BLOCKED",
+								SpotPrice:    spotLTP,
+								LowerStrike:  sig.LowerStrike,
+								UpperStrike:  sig.UpperStrike,
+								TargetStrike: sig.TargetStrike,
+								Reason:       fmt.Sprintf("Strike selection failed (%s %s): %v", strikeMode, sig.OptionType, err),
+							})
 						}
+					} else {
+						if spotLTP <= 0 {
+							blockReason = "Spot LTP unavailable (0)"
+						}
+						tb.recordOIAuditEvent(strategy.OIBreakoutAuditEvent{
+							EventTime:    nowIST,
+							Symbol:       spec.Name,
+							SetupName:    sig.SetupName,
+							Decision:     "TRADE_BLOCKED",
+							SpotPrice:    spotLTP,
+							LowerStrike:  sig.LowerStrike,
+							UpperStrike:  sig.UpperStrike,
+							TargetStrike: sig.TargetStrike,
+							Reason:       fmt.Sprintf("Signal skipped at execution: %s", blockReason),
+						})
 					}
 				}
 
@@ -535,6 +588,14 @@ func (tb *TradingBot) runOIOptionsBotLoop(loc *time.Location) {
 									tb.logger.Error("[OI_BREAKOUT] Failed to close trade in DB", map[string]interface{}{"error": cErr.Error()})
 								}
 							}
+							tb.recordOIAuditEvent(strategy.OIBreakoutAuditEvent{
+								EventTime: nowIST,
+								Symbol:    spec.Name,
+								SetupName: pos.SetupName,
+								Decision:  "TRADE_EXITED",
+								SpotPrice: spotLTP,
+								Reason:    fmt.Sprintf("Exited %s @ ₹%.2f | PnL ₹%.2f | Action=%s (%s)", pos.OptionSymbol, fillPx, pnl, act, reason),
+							})
 							tb.logger.Info("[OI_BREAKOUT] Exited Option Position", map[string]interface{}{
 								"index":  spec.Name,
 								"symbol": pos.OptionSymbol,
@@ -678,5 +739,114 @@ func (tb *TradingBot) handleOIOptionsState(w http.ResponseWriter, r *http.Reques
 		"total_trades":    len(trades),
 		"total_pnl":       totalPnL,
 		"win_rate":        fmt.Sprintf("%.2f", winRate),
+	})
+}
+
+// recordOIAuditEvent persists an OI Breakout engine or execution decision asynchronously.
+func (tb *TradingBot) recordOIAuditEvent(ev strategy.OIBreakoutAuditEvent) {
+	if tb == nil || tb.db == nil {
+		return
+	}
+	baseCtx := tb.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	go func(e strategy.OIBreakoutAuditEvent) {
+		ctx, cancel := context.WithTimeout(baseCtx, 3*time.Second)
+		defer cancel()
+		_ = tb.db.InsertOIBreakoutAuditLog(ctx, &data.OIBreakoutAuditLog{
+			TradeDate:     data.NormalizeToIST(e.EventTime).Format("2006-01-02"),
+			EventTime:     e.EventTime,
+			Symbol:        e.Symbol,
+			SetupName:     e.SetupName,
+			Decision:      e.Decision,
+			SpotPrice:     e.SpotPrice,
+			LowerStrike:   e.LowerStrike,
+			UpperStrike:   e.UpperStrike,
+			TargetStrike:  e.TargetStrike,
+			OISumOrSpike:  e.OISumOrSpike,
+			OILatestDelta: e.OILatestDelta,
+			OIThreshold:   e.OIThreshold,
+			Reason:        e.Reason,
+		})
+	}(ev)
+}
+
+// handleOIOptionsAudit returns full OI Breakout (1m/3m) decision audit logs (taken, OI-rejected, aborted, executed, exited).
+func (tb *TradingBot) handleOIOptionsAudit(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	indexParam := strings.TrimSpace(r.URL.Query().Get("index"))
+	if indexParam == "" {
+		indexParam = "NIFTY 50"
+	}
+	spec, _ := data.ResolveIndexSpec(indexParam)
+	dateStr := strings.TrimSpace(r.URL.Query().Get("date"))
+	if dateStr == "" {
+		dateStr = data.NowIST().Format("2006-01-02")
+	}
+	setupFilter := strings.TrimSpace(r.URL.Query().Get("setup"))
+	decisionFilter := strings.TrimSpace(r.URL.Query().Get("decision"))
+
+	var events []data.OIBreakoutAuditLog
+	if tb.db != nil {
+		if rows, err := tb.db.GetOIBreakoutAuditLogs(r.Context(), dateStr, spec.Name, setupFilter, decisionFilter, 250); err == nil {
+			events = rows
+		}
+	}
+
+	// Fallback to in-memory ring buffer if DB has no rows for today yet
+	if len(events) == 0 && dateStr == data.NowIST().Format("2006-01-02") {
+		tb.oiMu.RLock()
+		eng := tb.oiEngines[spec.Name]
+		tb.oiMu.RUnlock()
+		if eng != nil {
+			mem := eng.GetRecentAuditEvents()
+			for i := len(mem) - 1; i >= 0; i-- {
+				e := mem[i]
+				if setupFilter != "" && e.SetupName != setupFilter {
+					continue
+				}
+				if decisionFilter != "" && e.Decision != decisionFilter {
+					continue
+				}
+				evIST := data.NormalizeToIST(e.EventTime)
+				events = append(events, data.OIBreakoutAuditLog{
+					TradeDate:     evIST.Format("2006-01-02"),
+					EventTime:     evIST,
+					EventTimeIST:  evIST.Format("15:04:05"),
+					Symbol:        e.Symbol,
+					SetupName:     e.SetupName,
+					Decision:      e.Decision,
+					SpotPrice:     e.SpotPrice,
+					LowerStrike:   e.LowerStrike,
+					UpperStrike:   e.UpperStrike,
+					TargetStrike:  e.TargetStrike,
+					OISumOrSpike:  e.OISumOrSpike,
+					OILatestDelta: e.OILatestDelta,
+					OIThreshold:   e.OIThreshold,
+					Reason:        e.Reason,
+				})
+			}
+		}
+	}
+
+	counts := map[string]int{
+		"SIGNAL_TAKEN":      0,
+		"SKIPPED_OI_FILTER": 0,
+		"STATE_TRANSITION":  0,
+		"TRADE_EXECUTED":    0,
+		"TRADE_BLOCKED":     0,
+		"TRADE_EXITED":      0,
+		"SKIPPED_GUARD":     0,
+	}
+	for _, ev := range events {
+		counts[ev.Decision]++
+	}
+
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"index_symbol": spec.Name,
+		"date":         dateStr,
+		"counts":       counts,
+		"events":       events,
 	})
 }

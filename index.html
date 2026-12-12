@@ -8714,6 +8714,56 @@
                                             </table>
                                         </div>
                                     </div>
+
+                                    <!-- OI Breakout (1m/3m) Decision Audit (Taken vs Skipped) -->
+                                    <div
+                                        style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.75rem;">
+                                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.5rem;">
+                                            <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                                                <h3 style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted); margin: 0;">
+                                                    🔍 OI Breakout (1m/3m) Decision Audit (Why Taken / Skipped)</h3>
+                                                <span id="oi-audit-summary-pills" style="display:inline-flex; gap:0.35rem; font-size:0.688rem; font-weight:700; flex-wrap:wrap;"></span>
+                                            </div>
+                                            <div style="display:flex; gap:0.4rem; align-items:center; flex-wrap:wrap;">
+                                                <select id="oi-audit-setup-filter" onchange="loadOIOptionsAudit()" style="background:var(--bg-primary); border:1px solid var(--border-color); color:var(--text-primary); padding:0.2rem 0.45rem; border-radius:4px; font-size:0.72rem;">
+                                                    <option value="">All Setups</option>
+                                                    <option value="PE_BREAKDOWN">PE Breakdown</option>
+                                                    <option value="SUPPORT_TRADE">Support Trade (Setup A)</option>
+                                                    <option value="RESISTANCE_TRADE">Resistance Trade (Setup B)</option>
+                                                    <option value="BOX_SHIFT">Box Shift</option>
+                                                    <option value="SYSTEM">Guards / System</option>
+                                                </select>
+                                                <select id="oi-audit-decision-filter" onchange="loadOIOptionsAudit()" style="background:var(--bg-primary); border:1px solid var(--border-color); color:var(--text-primary); padding:0.2rem 0.45rem; border-radius:4px; font-size:0.72rem;">
+                                                    <option value="">All Decisions</option>
+                                                    <option value="SIGNAL_TAKEN">Signal Taken</option>
+                                                    <option value="TRADE_EXECUTED">Trade Executed</option>
+                                                    <option value="SKIPPED_OI_FILTER">Skipped (OI Filter)</option>
+                                                    <option value="STATE_TRANSITION">Setup Armed / Aborted</option>
+                                                    <option value="TRADE_BLOCKED">Blocked at Execution</option>
+                                                    <option value="SKIPPED_GUARD">Skipped (Guard/Window)</option>
+                                                    <option value="TRADE_EXITED">Trade Exited</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div style="overflow-x: auto; max-height: 300px;">
+                                            <table style="width:100%; border-collapse:collapse; font-size:0.73rem; text-align:left;">
+                                                <thead>
+                                                    <tr style="border-bottom:1px solid var(--border-color); color:var(--text-muted); font-weight:700; text-transform:uppercase; font-size:0.625rem;">
+                                                        <th style="padding:6px;">Time (IST)</th>
+                                                        <th style="padding:6px;">Setup</th>
+                                                        <th style="padding:6px;">Decision</th>
+                                                        <th style="padding:6px;">Spot (₹)</th>
+                                                        <th style="padding:6px;">Box (L–U)</th>
+                                                        <th style="padding:6px;">OI Sum / Latest vs Thresh</th>
+                                                        <th style="padding:6px;">Why Taken / Why Not Taken</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody id="oi-opt-audit-body">
+                                                    <tr><td colspan="7" style="text-align:center; padding:1rem; color:var(--text-muted);">Loading OI Breakout audit logs...</td></tr>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
                                 </div>
                             </div><!-- End #opt-subpane-oi -->
                         </div>
@@ -24971,7 +25021,65 @@
                         </tr>`).join('');
                     }
                 }
+                loadOIOptionsAudit();
             } catch (e) { console.warn('loadOIOptionsTab error:', e); }
+        }
+
+        async function loadOIOptionsAudit() {
+            const dateInput = document.getElementById('oi-options-date-input');
+            const dateStr = (dateInput && dateInput.value) ? dateInput.value : '';
+            const setup = (document.getElementById('oi-audit-setup-filter') || {}).value || '';
+            const decision = (document.getElementById('oi-audit-decision-filter') || {}).value || '';
+            const tbody = document.getElementById('oi-opt-audit-body');
+            const pillsEl = document.getElementById('oi-audit-summary-pills');
+            try {
+                const url = `/api/options/oi/audit?index=${encodeURIComponent(activeOIOptionsIndex)}&date=${encodeURIComponent(dateStr)}&setup=${encodeURIComponent(setup)}&decision=${encodeURIComponent(decision)}`;
+                const res = await fetch(url);
+                if (!res.ok) return;
+                const d = await res.json();
+                const c = d.counts || {};
+                if (pillsEl) {
+                    pillsEl.innerHTML = `
+                        <span style="padding:2px 6px; border-radius:4px; background:rgba(8,153,129,0.15); color:#089981;">Taken: ${c.SIGNAL_TAKEN || 0}</span>
+                        <span style="padding:2px 6px; border-radius:4px; background:rgba(56,189,248,0.15); color:#38bdf8;">Executed: ${c.TRADE_EXECUTED || 0}</span>
+                        <span style="padding:2px 6px; border-radius:4px; background:rgba(242,54,69,0.15); color:#f23645;">OI Rejected: ${c.SKIPPED_OI_FILTER || 0}</span>
+                        <span style="padding:2px 6px; border-radius:4px; background:rgba(245,158,11,0.15); color:#f59e0b;">Setup State: ${c.STATE_TRANSITION || 0}</span>
+                        <span style="padding:2px 6px; border-radius:4px; background:rgba(168,85,247,0.15); color:#c084fc;">Blocked: ${c.TRADE_BLOCKED || 0}</span>
+                    `;
+                }
+                if (!tbody) return;
+                const rows = d.events || [];
+                if (!rows.length) {
+                    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:1rem; color:var(--text-muted);">No OI Breakout audit events recorded for this date/filter.</td></tr>';
+                    return;
+                }
+                const decColors = {
+                    'SIGNAL_TAKEN': 'background:rgba(8,153,129,0.16); color:#089981;',
+                    'TRADE_EXECUTED': 'background:rgba(56,189,248,0.16); color:#38bdf8;',
+                    'TRADE_EXITED': 'background:rgba(99,102,241,0.16); color:#818cf8;',
+                    'SKIPPED_OI_FILTER': 'background:rgba(242,54,69,0.16); color:#f23645;',
+                    'TRADE_BLOCKED': 'background:rgba(242,54,69,0.16); color:#f23645;',
+                    'STATE_TRANSITION': 'background:rgba(245,158,11,0.15); color:#f59e0b;',
+                    'SKIPPED_GUARD': 'background:rgba(148,163,184,0.15); color:var(--text-muted);',
+                    'BOX_SHIFT': 'background:rgba(168,85,247,0.15); color:#c084fc;'
+                };
+                tbody.innerHTML = rows.map(ev => {
+                    const oiInfo = (ev.oi_sum_or_spike || ev.oi_latest_delta)
+                        ? `${Number(ev.oi_sum_or_spike || 0).toLocaleString('en-IN')} / ${Number(ev.oi_latest_delta || 0).toLocaleString('en-IN')} vs ${Number(ev.oi_threshold || 0).toLocaleString('en-IN')}`
+                        : '—';
+                    const boxInfo = (ev.lower_strike || ev.upper_strike) ? `${ev.lower_strike}–${ev.upper_strike}` : '—';
+                    const badgeStyle = decColors[ev.decision] || 'background:rgba(148,163,184,0.15); color:var(--text-muted);';
+                    return `<tr style="border-bottom:1px solid var(--border-color);">
+                        <td style="padding:6px; font-family:var(--font-mono); white-space:nowrap;">${ev.event_time_ist || ''}</td>
+                        <td style="padding:6px; font-weight:700; white-space:nowrap;">${ev.setup_name}</td>
+                        <td style="padding:6px; white-space:nowrap;"><span style="padding:2px 6px; border-radius:4px; font-size:0.65rem; font-weight:800; ${badgeStyle}">${ev.decision}</span></td>
+                        <td style="padding:6px; font-family:var(--font-mono);">₹${Number(ev.spot_price || 0).toFixed(2)}</td>
+                        <td style="padding:6px; font-family:var(--font-mono); white-space:nowrap;">${boxInfo}</td>
+                        <td style="padding:6px; font-family:var(--font-mono); white-space:nowrap;">${oiInfo}</td>
+                        <td style="padding:6px;">${ev.reason || ''}</td>
+                    </tr>`;
+                }).join('');
+            } catch (e) { console.warn('loadOIOptionsAudit error:', e); }
         }
 
         function collectActiveOptionIndexForm() {
