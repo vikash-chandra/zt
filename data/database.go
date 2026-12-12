@@ -677,7 +677,7 @@ func (d *Database) InitSchema() error {
 	_, _ = d.conn.Exec("ALTER TABLE options_index_configs ADD COLUMN IF NOT EXISTS oi_ce_b_retest_window INT DEFAULT 5")
 	_, _ = d.conn.Exec("ALTER TABLE options_index_configs ADD COLUMN IF NOT EXISTS oi_ce_b_min_body_pct DOUBLE PRECISION DEFAULT 0.60")
 	_, _ = d.conn.Exec("ALTER TABLE options_index_configs ADD COLUMN IF NOT EXISTS oi_spot_sl_points DOUBLE PRECISION DEFAULT 30.0")
-	_, _ = d.conn.Exec("ALTER TABLE options_index_configs ADD COLUMN IF NOT EXISTS oi_max_loss_per_trade DOUBLE PRECISION DEFAULT 1000.0")
+	_, _ = d.conn.Exec("ALTER TABLE options_index_configs ADD COLUMN IF NOT EXISTS oi_max_loss_per_trade DOUBLE PRECISION DEFAULT 1500.0")
 	_, _ = d.conn.Exec("ALTER TABLE options_index_configs ADD COLUMN IF NOT EXISTS oi_gann_target_level INT DEFAULT 2")
 	_, _ = d.conn.Exec("ALTER TABLE options_index_configs ADD COLUMN IF NOT EXISTS oi_gann_partial_pct DOUBLE PRECISION DEFAULT 50.0")
 	_, _ = d.conn.Exec("ALTER TABLE options_index_configs ADD COLUMN IF NOT EXISTS oi_sl_pct DOUBLE PRECISION DEFAULT 30.0")

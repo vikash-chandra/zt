@@ -1671,7 +1671,7 @@ const optionsIndexConfigSelectCols = `
 	COALESCE(oi_ce_b_retest_window, 5),
 	COALESCE(oi_ce_b_min_body_pct, 0.60),
 	COALESCE(oi_spot_sl_points, 30.0),
-	COALESCE(oi_max_loss_per_trade, 1000.0),
+	COALESCE(oi_max_loss_per_trade, 1500.0),
 	COALESCE(oi_gann_target_level, 2),
 	COALESCE(oi_gann_partial_pct, 50.0),
 	COALESCE(oi_sl_pct, 30.0),
@@ -1947,7 +1947,7 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 			cfg.OISpotSLPoints = 30.0
 		}
 		if cfg.OIMaxLossPerTrade <= 0 {
-			cfg.OIMaxLossPerTrade = 1000.0
+			cfg.OIMaxLossPerTrade = 1500.0
 		}
 		if cfg.OISLPct <= 0 {
 			cfg.OISLPct = 30.0

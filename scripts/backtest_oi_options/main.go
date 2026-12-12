@@ -42,7 +42,7 @@ func main() {
 	toFlag := flag.String("to", "", "End date YYYY-MM-DD (default: today)")
 	strikeMode := flag.String("strike-mode", "1_ITM", "ATM or 1_ITM")
 	spotSL := flag.Float64("spot-sl", 30.0, "Initial Spot SL in index points")
-	maxLoss := flag.Float64("max-loss", 1000.0, "Max loss per trade in INR")
+	maxLoss := flag.Float64("max-loss", 1500.0, "Max loss per trade in INR")
 	gannTarget := flag.Int("gann-target", 0, "Gann target level for full exit (0 = trail only)")
 	slippage := flag.Float64("slippage", 0.75, "Slippage per unit on entry and exit (INR)")
 	flag.Parse()

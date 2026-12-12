@@ -96,7 +96,7 @@ func (tb *TradingBot) buildOIOptionsConfigs(spec *data.IndexSpec, idxCfg *data.O
 		BaseLotSize:       spec.BaseLotSize,
 		SpotSLPoints:      30.0,
 		MaxOptionSLPct:    30.0,
-		MaxLossPerTrade:   1000.0,
+		MaxLossPerTrade:   1500.0,
 		GannTargetLevel:   2,
 		GannPartialPct:    50.0,
 		TimeStopMinutes:   30,

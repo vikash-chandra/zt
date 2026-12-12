@@ -24918,7 +24918,7 @@
             setVal('opt-oi-limit-buffer', cfg.oi_limit_buffer_pct, 5.0);
             setVal('opt-oi-max-order-retries', (cfg.oi_max_order_retries >= 1 && cfg.oi_max_order_retries <= 10) ? cfg.oi_max_order_retries : 10, 10);
             setVal('opt-oi-spot-sl-pts', cfg.oi_spot_sl_points, 30);
-            setVal('opt-oi-max-loss-per-trade', cfg.oi_max_loss_per_trade, 1000);
+            setVal('opt-oi-max-loss-per-trade', cfg.oi_max_loss_per_trade, 1500);
             setVal('opt-oi-gann-target', cfg.oi_gann_target_level, 2);
             setVal('opt-oi-gann-partial', cfg.oi_gann_partial_pct, 50);
             setVal('opt-oi-sl-pct', cfg.oi_sl_pct, 30);
@@ -25191,7 +25191,7 @@
             cfg.oi_limit_buffer_pct = parseNumVal(document.getElementById('opt-oi-limit-buffer'), 5.0);
             cfg.oi_max_order_retries = Math.min(10, Math.max(1, parseIntVal(document.getElementById('opt-oi-max-order-retries'), 10)));
             cfg.oi_spot_sl_points = parseNumVal(document.getElementById('opt-oi-spot-sl-pts'), 30);
-            cfg.oi_max_loss_per_trade = parseNumVal(document.getElementById('opt-oi-max-loss-per-trade'), 1000);
+            cfg.oi_max_loss_per_trade = parseNumVal(document.getElementById('opt-oi-max-loss-per-trade'), 1500);
             cfg.oi_gann_target_level = parseIntVal(document.getElementById('opt-oi-gann-target'), 2);
             cfg.oi_gann_partial_pct = parseNumVal(document.getElementById('opt-oi-gann-partial'), 50);
             cfg.oi_sl_pct = parseNumVal(document.getElementById('opt-oi-sl-pct'), 30);
@@ -29226,7 +29226,7 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                 </div>
 
                                 <div class="kite-section-card">
-                                    <div class="kite-section-title"><span>Risk, ±30-pt Spot SL, ₹1,000 Max Loss &amp; Gann
+                                    <div class="kite-section-title"><span>Risk, ±30-pt Spot SL, ₹1,500 Max Loss &amp; Gann
                                             Trailing</span></div>
                                     <div class="kite-form-row">
                                         <div class="row-text"><span class="row-label">Initial Spot SL (±
@@ -29238,9 +29238,9 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                     <div class="kite-form-row">
                                         <div class="row-text"><span class="row-label">Max Loss Per Trade
                                                 (₹)</span><span class="row-subtext">Option SL calculated from max loss
-                                                (default ₹1,000)</span></div>
+                                                (default ₹1,500)</span></div>
                                         <input type="number" id="opt-oi-max-loss-per-trade" class="kite-input"
-                                            style="width:90px;" min="100" step="100" value="1000">
+                                            style="width:90px;" min="100" step="100" value="1500">
                                     </div>
                                     <div class="kite-form-row">
                                         <div class="row-text"><span class="row-label">Gann Target Level</span><span

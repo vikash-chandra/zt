@@ -276,7 +276,7 @@ type OptionsConfig struct {
 	OIGannTargetLevel        int     // 1..5 (0 = trail only, no fixed Gann exit)
 	OIGannPartialPct         float64 // e.g. 50% partial book at Gann Level 1
 	OISLPct                  float64 // Max option premium SL % safety cap
-	OIMaxLossPerTrade        float64 // Max loss per trade in INR (default 1000.0)
+	OIMaxLossPerTrade        float64 // Max loss per trade in INR (default 1500.0)
 	OITimeStopMin            int
 	OIReentryCooldownCandles int
 	OITradeStartTime         string
@@ -539,7 +539,7 @@ func Load() (*Settings, error) {
 			OIGannTargetLevel:        getEnvOrDefaultInt("OPT_OI_GANN_TARGET_LEVEL", 2),
 			OIGannPartialPct:         getEnvOrDefaultFloat("OPT_OI_GANN_PARTIAL_PCT", 50.0),
 			OISLPct:                  getEnvOrDefaultFloat("OPT_OI_SL_PCT", 30.0),
-			OIMaxLossPerTrade:        getEnvOrDefaultFloat("OPT_OI_MAX_LOSS_PER_TRADE", 1000.0),
+			OIMaxLossPerTrade:        getEnvOrDefaultFloat("OPT_OI_MAX_LOSS_PER_TRADE", 1500.0),
 			OITimeStopMin:            getEnvOrDefaultInt("OPT_OI_TIME_STOP_MIN", 30),
 			OIReentryCooldownCandles: getEnvOrDefaultInt("OPT_OI_REENTRY_COOLDOWN_CANDLES", 5),
 			OITradeStartTime:         getEnvOrDefault("OPT_OI_TRADE_START_TIME", "09:21:00"),

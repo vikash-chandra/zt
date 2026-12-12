@@ -16,7 +16,7 @@ type OptionsBuyingConfig struct {
 	BaseLotSize       int
 	SpotSLPoints      float64 // Default 30.0 index points from EntrySpot
 	MaxOptionSLPct    float64 // Worst-case option premium SL safety cap (e.g. 30%)
-	MaxLossPerTrade   float64 // Max loss per trade in INR (default 1000.0)
+	MaxLossPerTrade   float64 // Max loss per trade in INR (default 1500.0)
 	GannTargetLevel   int     // Full profit booking at Gann level k (1-indexed; 0 = trail only)
 	GannPartialPct    float64 // Partial booking % at Gann Level 1 (e.g. 50.0)
 	TimeStopMinutes   int     // Exit flat/negative trade after N minutes (0 = disabled)
@@ -73,7 +73,7 @@ func NewOptionsBuyingManager(cfg OptionsBuyingConfig, initialBalance float64) *O
 		cfg.MaxOptionSLPct = 30.0
 	}
 	if cfg.MaxLossPerTrade <= 0 {
-		cfg.MaxLossPerTrade = 1000.0
+		cfg.MaxLossPerTrade = 1500.0
 	}
 	if cfg.MaxTradesPerDay <= 0 {
 		cfg.MaxTradesPerDay = 4
@@ -421,6 +421,11 @@ func (m *OptionsBuyingManager) EvaluateOn1mCandleClose(spotCandle *data.Candle, 
 		}
 
 		if idx == 0 {
+			// Level 1 (~12-15 pts): record snapshot only; keep ±30-pt SpotSL to avoid premature breakeven whipsaws
+			continue
+		}
+
+		if idx == 1 {
 			if pos.OptionType == "CE" && pos.EntrySpot > pos.SpotSL {
 				pos.SpotSL = pos.EntrySpot
 			} else if pos.OptionType == "PE" && pos.EntrySpot < pos.SpotSL {
@@ -442,7 +447,7 @@ func (m *OptionsBuyingManager) EvaluateOn1mCandleClose(spotCandle *data.Candle, 
 					return "PARTIAL_BOOK_GANN", bookQty, fmt.Sprintf("Gann %s (%.2f) close partial book %d qty; SL->BE", lvl.Label, lvl.Price, bookQty)
 				}
 			}
-			return "TRAIL_GANN", 0, fmt.Sprintf("Gann %s (%.2f) candle close; SpotSL->%.2f (Entry) OptSL->%.2f", lvl.Label, lvl.Price, pos.SpotSL, pos.OptionSL)
+			return "TRAIL_GANN", 0, fmt.Sprintf("Gann %s (%.2f) candle close; SpotSL->%.2f (Entry BE) OptSL->%.2f", lvl.Label, lvl.Price, pos.SpotSL, pos.OptionSL)
 		}
 
 		prevLvl := pos.GannLevels[idx-1]
