@@ -20143,8 +20143,8 @@
                 }
             });
 
-            // Highlight index pill in options console tab
-            document.querySelectorAll('.index-pill-btn').forEach(b => {
+            // Highlight index pill in options console tab (only index selector pills with data-index)
+            document.querySelectorAll('.index-pill-btn[data-index]').forEach(b => {
                 const bIdx = normalizeIndexName(b.getAttribute('data-index') || b.innerText);
                 if (bIdx === indexName) {
                     b.classList.add('active');
@@ -28501,7 +28501,7 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
             if (optEmaCb) optEmaCb.checked = false;
 
             switchConsoleTab('options-bot');
-            document.querySelectorAll('.index-chip-btn, .index-pill-btn').forEach(b => {
+            document.querySelectorAll('.index-chip-btn, .index-pill-btn[data-index]').forEach(b => {
                 const bIdx = normalizeIndexName(b.getAttribute('data-index') || b.innerText);
                 b.classList.toggle('active', bIdx === 'NIFTY 50');
             });
