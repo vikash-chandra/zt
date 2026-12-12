@@ -3033,6 +3033,7 @@ func (tb *TradingBot) Run() error {
 
 	// Handle Catch-Up logic if bot started after GlobalTradeStartTime in background (prevents blocking main loops)
 	go tb.handleCatchUpSequence(data.ISTLocation, nowIST)
+	go tb.SyncIndexOIOnStartup()
 
 	// Start main loops
 	tb.wg.Add(5)

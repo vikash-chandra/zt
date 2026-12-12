@@ -630,10 +630,11 @@ func (tb *TradingBot) BuildIndexStructureView(ctx context.Context, indexName, me
 	return resp, nil
 }
 
-// CollectIndexOIMinuteSnapshot runs every 1 minute during market hours to capture NIFTY & BANKNIFTY
-// option chains (+-16 strikes), update OI Pulse 15m checkpoints, and refresh N/B Structure breadth.
+// CollectIndexOIMinuteSnapshot runs every 1 minute during market hours to capture all supported indices
+// option chains (+-16 strikes), update OI Pulse 15m checkpoints, and refresh Index Structure breadth.
 func (tb *TradingBot) CollectIndexOIMinuteSnapshot(ctx context.Context) {
-	for _, sym := range []string{"NIFTY 50", "NIFTY BANK"} {
+	indices := []string{"NIFTY 50", "NIFTY BANK", "BSE SENSEX", "FINNIFTY", "MIDCPNIFTY"}
+	for _, sym := range indices {
 		if ctx.Err() != nil {
 			return
 		}
@@ -642,15 +643,34 @@ func (tb *TradingBot) CollectIndexOIMinuteSnapshot(ctx context.Context) {
 	}
 
 	if tb.db != nil {
-		todayStr := data.NowIST().Format("2006-01-02")
-		for _, sym := range []string{"NIFTY 50", "NIFTY BANK"} {
-			if hist, err := tb.db.GetFOStrikeOIHistoryByDate(ctx, sym, todayStr); err == nil && len(hist) > 0 {
-				pulse := scanner.BuildOIPulseView(sym, todayStr, hist, nil)
+		effDate := data.GetEffectiveTradingDate(data.NowIST())
+		for _, sym := range indices {
+			if hist, err := tb.db.GetFOStrikeOIHistoryByDate(ctx, sym, effDate); err == nil && len(hist) > 0 {
+				pulse := scanner.BuildOIPulseView(sym, effDate, hist, nil)
 				if len(pulse.Checkpoints) > 0 {
 					_ = tb.db.UpsertOIPulseCheckpoints(ctx, pulse.Checkpoints)
 				}
 			}
 		}
+	}
+}
+
+// SyncIndexOIOnStartup runs in background after pod startup/late-start to ensure all IndexOI indices
+// have fresh live or settled EOD (15:45) snapshots and structure breadth ready.
+func (tb *TradingBot) SyncIndexOIOnStartup() {
+	if tb == nil || tb.ctx == nil {
+		return
+	}
+	select {
+	case <-tb.ctx.Done():
+		return
+	case <-time.After(3 * time.Second):
+	}
+	ctx, cancel := context.WithTimeout(tb.ctx, 45*time.Second)
+	defer cancel()
+	tb.CollectIndexOIMinuteSnapshot(ctx)
+	if tb.logger != nil {
+		tb.logger.Info("[INDEXOI] Startup background sync completed for all indices", nil)
 	}
 }
 

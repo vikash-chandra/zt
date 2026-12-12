@@ -190,9 +190,9 @@ func (tb *TradingBot) RefreshFOSnapshotForSymbol(ctx context.Context, symbol str
 	}
 	sort.Float64s(strikes)
 
-	// Locate ATM index closest to spotPrice and slice +-16 strikes for NIFTY/BANKNIFTY (+-10 otherwise)
+	// Locate ATM index closest to spotPrice and slice +-16 strikes for all supported IndexOI indices (+-10 otherwise)
 	window := 10
-	if sym == "NIFTY 50" || sym == "NIFTY BANK" {
+	if sym == "NIFTY 50" || sym == "NIFTY BANK" || sym == "BSE SENSEX" || sym == "FINNIFTY" || sym == "MIDCPNIFTY" {
 		window = 16
 	}
 	atmIdx := 0
@@ -227,8 +227,16 @@ func (tb *TradingBot) RefreshFOSnapshotForSymbol(ctx context.Context, symbol str
 		return data.FOSummaryScore{}, fmt.Errorf("failed to fetch option chain quotes for %s: %w", sym, err)
 	}
 
-	todayStr := nowIST.Format("2006-01-02")
+	effectiveDate := data.GetEffectiveTradingDate(nowIST)
+	todayStr := effectiveDate
+	hhmmNow := nowIST.Format("15:04")
+	isEODSettle := !data.IsTradingDay(nowIST) || hhmmNow >= "15:40"
 	snapTime := nowIST.Truncate(time.Minute)
+	if isEODSettle {
+		if effParsed, err := time.ParseInLocation("2006-01-02", effectiveDate, data.ISTLocation); err == nil {
+			snapTime = time.Date(effParsed.Year(), effParsed.Month(), effParsed.Day(), 15, 45, 0, 0, data.ISTLocation)
+		}
+	}
 	expiryStr := nearestExpiry.Format("2006-01-02")
 
 	// Load prior-day closing OI baseline per strike so CallOIChange/PutOIChange reflect cumulative intraday change from open
@@ -309,10 +317,23 @@ func (tb *TradingBot) RefreshFOSnapshotForSymbol(ctx context.Context, symbol str
 	summary.LastZerodhaSync = nowIST.Format("2006-01-02 15:04:05 IST")
 
 	hhmmSnap := snapTime.Format("15:04")
-	if tb.db != nil && len(dbSnapshots) > 0 && data.IsTradingDay(snapTime) && ((hhmmSnap >= "09:05" && hhmmSnap <= "09:14") || (hhmmSnap >= "09:16" && hhmmSnap <= "15:46")) {
-		_ = tb.db.SaveFOStrikeOISnapshots(ctx, dbSnapshots)
+	if tb.db != nil && len(dbSnapshots) > 0 && ((data.IsTradingDay(nowIST) && ((hhmmSnap >= "09:05" && hhmmSnap <= "09:14") || (hhmmSnap >= "09:16" && hhmmSnap <= "15:46"))) || isEODSettle) {
+		shouldSave := true
+		if isEODSettle {
+			if existing, eErr := tb.db.GetFOStrikeOISnapshotsByDate(ctx, sym, effectiveDate); eErr == nil {
+				for _, ex := range existing {
+					if data.NormalizeToIST(ex.SnapshotTime).Format("15:04") == "15:45" {
+						shouldSave = false
+						break
+					}
+				}
+			}
+		}
+		if shouldSave {
+			_ = tb.db.SaveFOStrikeOISnapshots(ctx, dbSnapshots)
+		}
 	}
-	if tb.oiDeltaBuffer != nil && len(dbSnapshots) > 0 && data.IsTradingDay(snapTime) && hhmmSnap >= "09:16" && hhmmSnap <= "15:46" {
+	if tb.oiDeltaBuffer != nil && len(dbSnapshots) > 0 && data.IsTradingDay(nowIST) && hhmmSnap >= "09:16" && hhmmSnap <= "15:46" {
 		tb.oiDeltaBuffer.IngestSnapshots(sym, dbSnapshots, false)
 	}
 
