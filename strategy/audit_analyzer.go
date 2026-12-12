@@ -196,6 +196,11 @@ func (a *AuditAnalyzer) loadStrategyConfig(sysConfigs map[string]map[string]stri
 		params["sl_pct"] = 50.0
 		params["auto_square_off_time"] = "15:13:00"
 		params["last_new_trade_time"] = "14:32:00"
+	case "OPTIONS_OI_BREAKOUT":
+		appliedTimeframe = "1m"
+		tradeEndTime = "14:45:00"
+		attachedRR = "SPOT_SL_GANN_TRAIL"
+		params["last_new_trade_time"] = "14:45:00"
 	}
 
 	if sysConfigs != nil {
@@ -358,7 +363,7 @@ func (a *AuditAnalyzer) AuditStock(ctx context.Context, symbol, dateStr, strateg
 	for _, tr := range trades {
 		if strings.EqualFold(tr.Symbol, sym) {
 			matchingTrades = append(matchingTrades, tr)
-		} else if (strat == "OPTIONS_SUPERTREND" || strings.Contains(sym, "NIFTY") || strings.Contains(sym, "SENSEX") || strings.Contains(sym, "MIDCP")) && tr.Strategy == "OPTIONS_SUPERTREND" {
+		} else if (strat == "OPTIONS_SUPERTREND" || strat == "OPTIONS_OI_BREAKOUT" || strings.Contains(sym, "NIFTY") || strings.Contains(sym, "SENSEX") || strings.Contains(sym, "MIDCP")) && (tr.Strategy == "OPTIONS_SUPERTREND" || tr.Strategy == "OPTIONS_OI_BREAKOUT") {
 			spec, _ := data.ResolveIndexSpec(sym)
 			if strings.HasPrefix(tr.Symbol, spec.CleanPrefix) || strings.HasPrefix(tr.Symbol, "NIFTY") || strings.HasPrefix(tr.Symbol, "MIDCP") {
 				matchingTrades = append(matchingTrades, tr)
@@ -516,7 +521,7 @@ func (a *AuditAnalyzer) AuditStock(ctx context.Context, symbol, dateStr, strateg
 			for _, tr := range trades {
 				if strings.EqualFold(tr.Symbol, sym) {
 					matchingTrades = append(matchingTrades, tr)
-				} else if (strat == "OPTIONS_SUPERTREND" || strings.Contains(sym, "NIFTY") || strings.Contains(sym, "SENSEX") || strings.Contains(sym, "MIDCP")) && tr.Strategy == "OPTIONS_SUPERTREND" {
+				} else if (strat == "OPTIONS_SUPERTREND" || strat == "OPTIONS_OI_BREAKOUT" || strings.Contains(sym, "NIFTY") || strings.Contains(sym, "SENSEX") || strings.Contains(sym, "MIDCP")) && (tr.Strategy == "OPTIONS_SUPERTREND" || tr.Strategy == "OPTIONS_OI_BREAKOUT") {
 					spec, _ := data.ResolveIndexSpec(sym)
 					if strings.HasPrefix(tr.Symbol, spec.CleanPrefix) || strings.HasPrefix(tr.Symbol, "NIFTY") || strings.HasPrefix(tr.Symbol, "MIDCP") {
 						matchingTrades = append(matchingTrades, tr)
@@ -838,6 +843,13 @@ func (a *AuditAnalyzer) AuditStock(ctx context.Context, symbol, dateStr, strateg
 			resp.CandleDiagnostics = optDiags
 			resp.ConfiguredTimeframe = optCfg.CandleTimeframe
 		}
+	}
+
+	if strat == "OPTIONS_OI_BREAKOUT" {
+		oiEvents, oiDiags := a.replayOptionsOIBreakout(ctx, sym, dateStr, todayCandles1m, matchingTrades)
+		replayEvents = append(replayEvents, oiEvents...)
+		resp.CandleDiagnostics = oiDiags
+		resp.ConfiguredTimeframe = "1m"
 	}
 
 	// 4.5. Enrich Candle Diagnostics with NIFTY Trend & Enforce Trend Alignment Mismatch
@@ -5784,6 +5796,205 @@ func (a *AuditAnalyzer) replayOptionsSuperTrend(symbol string, all5mCandles, tod
 
 		diag.Status = "NO_SETUP"
 		diag.Verdict = fmt.Sprintf("SuperTrend trend is %s. No breakout setup active.", trend)
+		diagnostics = append(diagnostics, diag)
+	}
+
+	return events, diagnostics
+}
+
+func (a *AuditAnalyzer) replayOptionsOIBreakout(ctx context.Context, symbol, dateStr string, today1mCandles []data.Candle, trades []data.TradeHistoryRecord) ([]data.StrategyEvent, []CandleDiagnosticItem) {
+	events := make([]data.StrategyEvent, 0, 16)
+	diagnostics := make([]CandleDiagnosticItem, 0, len(today1mCandles))
+
+	engCfg := DefaultOIBreakoutConfig(symbol)
+	if a.db != nil {
+		if dbCfg, err := a.db.GetOptionsIndexConfig(ctx, symbol); err == nil && dbCfg != nil {
+			if dbCfg.OIStrikeStep > 0 {
+				engCfg.StrikeStep = dbCfg.OIStrikeStep
+			}
+			if dbCfg.OIShiftBuffer > 0 {
+				engCfg.ShiftBuffer = dbCfg.OIShiftBuffer
+			}
+			if dbCfg.OIThreshold > 0 {
+				engCfg.OIThreshold = dbCfg.OIThreshold
+			}
+			if dbCfg.OILookbackCount > 0 {
+				engCfg.OILookbackCount = dbCfg.OILookbackCount
+			}
+			if dbCfg.OISpikeBars > 0 {
+				engCfg.OISpikeBars = dbCfg.OISpikeBars
+			}
+			if dbCfg.OIPEBreakdownMin > 0 {
+				engCfg.PEBreakdownMin = dbCfg.OIPEBreakdownMin
+			}
+			if dbCfg.OICEATouchBuffer > 0 {
+				engCfg.SupportTouchBuffer = dbCfg.OICEATouchBuffer
+			}
+			if dbCfg.OICEAMaxPullback > 0 {
+				engCfg.SupportMaxPullback = dbCfg.OICEAMaxPullback
+			}
+			if dbCfg.OICEAMinRetraceCandles > 0 {
+				engCfg.SupportMinRetraceCandles = dbCfg.OICEAMinRetraceCandles
+			}
+			if dbCfg.OICEAMaxCloseAbove > 0 {
+				engCfg.SupportMaxCloseAbove = dbCfg.OICEAMaxCloseAbove
+			}
+			if dbCfg.OICEBMaxBreakout > 0 {
+				engCfg.ResistanceMaxBreakout = dbCfg.OICEBMaxBreakout
+			}
+			if dbCfg.OICEBRetestWindow > 0 {
+				engCfg.ResistanceRetestWindow = dbCfg.OICEBRetestWindow
+			}
+			if dbCfg.OICEBMinBodyPct > 0 {
+				engCfg.ResistanceMinBodyPct = dbCfg.OICEBMinBodyPct
+			}
+			if dbCfg.LastNewTradeTime != "" {
+				engCfg.LastNewTradeTime = data.NormalizeTimeHHMMSS(dbCfg.LastNewTradeTime)
+			}
+		}
+	}
+
+	// Build OI Delta Buffer from stored FO strike OI snapshots for zero-lookahead historical replay
+	oiBuf := data.NewOIDeltaBuffer(3)
+	hasOISnapshots := false
+	if a.db != nil {
+		if snaps, err := a.db.GetFOStrikeOISnapshotsByDate(ctx, symbol, dateStr); err == nil && len(snaps) > 0 {
+			oiBuf.IngestSnapshots(symbol, snaps, true)
+			hasOISnapshots = true
+		}
+	}
+
+	// Also load any live-recorded oi_breakout_audit_logs for this date & index
+	liveLogsByMin := make(map[string]data.OIBreakoutAuditLog)
+	if a.db != nil {
+		if logs, err := a.db.GetOIBreakoutAuditLogs(ctx, dateStr, symbol, "", "", 500); err == nil {
+			for _, lg := range logs {
+				tIST := data.NormalizeToIST(lg.EventTime)
+				minKey := tIST.Format("15:04")
+				liveLogsByMin[minKey] = lg
+				if lg.Decision == "SIGNAL_TAKEN" || lg.Decision == "TRADE_EXECUTED" || lg.Decision == "TRADE_BLOCKED" || lg.Decision == "TRADE_EXITED" || lg.Decision == "SKIPPED_OI_FILTER" {
+					sev := "INFO"
+					if lg.Decision == "SKIPPED_OI_FILTER" || lg.Decision == "TRADE_BLOCKED" {
+						sev = "WARNING"
+					}
+					events = append(events, data.StrategyEvent{
+						EventTime: tIST,
+						Symbol:    symbol,
+						Strategy:  "OPTIONS_OI_BREAKOUT",
+						Stage:     lg.Decision,
+						Severity:  sev,
+						Title:     fmt.Sprintf("%s: %s", lg.SetupName, lg.Decision),
+						Reason:    lg.Reason,
+					})
+				}
+			}
+		}
+	}
+
+	// Replay 1m candles through OIBreakoutEngine
+	eng := NewOIBreakoutEngine(engCfg)
+	var replayAudit []OIBreakoutAuditEvent
+	eng.SetAuditHandler(func(ev OIBreakoutAuditEvent) {
+		replayAudit = append(replayAudit, ev)
+	})
+
+	auditByMin := make(map[string][]OIBreakoutAuditEvent)
+	sorted1m := make([]data.Candle, len(today1mCandles))
+	copy(sorted1m, today1mCandles)
+	sort.Slice(sorted1m, func(i, j int) bool {
+		return data.NormalizeToIST(sorted1m[i].Time).Before(data.NormalizeToIST(sorted1m[j].Time))
+	})
+
+	for i := range sorted1m {
+		c := sorted1m[i]
+		prevLen := len(replayAudit)
+		_ = eng.On1mCandleClose(&c, oiBuf)
+		closeMin := data.NormalizeToIST(c.Time).Add(1 * time.Minute).Format("15:04")
+		for k := prevLen; k < len(replayAudit); k++ {
+			auditByMin[closeMin] = append(auditByMin[closeMin], replayAudit[k])
+		}
+	}
+
+	// Build per-1m-candle diagnostics
+	for _, c := range sorted1m {
+		cTimeIST := data.NormalizeToIST(c.Time)
+		closeTime := cTimeIST.Add(1 * time.Minute)
+		timeHM := closeTime.Format("15:04")
+
+		cRange := c.High - c.Low
+		cRangePct := 0.0
+		if c.Close > 0 {
+			cRangePct = (cRange / c.Close) * 100.0
+		}
+		color := "DOJI"
+		if c.Close > c.Open {
+			color = "GREEN"
+		} else if c.Close < c.Open {
+			color = "RED"
+		}
+
+		diag := CandleDiagnosticItem{
+			Time:             timeHM,
+			Open:             c.Open,
+			High:             c.High,
+			Low:              c.Low,
+			Close:            c.Close,
+			Volume:           c.Volume,
+			Color:            color,
+			RangePct:         cRangePct,
+			RejectionReasons: make([]string, 0),
+			PassedCriteria:   make([]string, 0),
+			Details:          make(map[string]interface{}),
+		}
+
+		if liveEv, hasLive := liveLogsByMin[timeHM]; hasLive {
+			diag.Status = liveEv.Decision
+			diag.Verdict = fmt.Sprintf("[%s] %s", liveEv.SetupName, liveEv.Reason)
+			diag.Details["box"] = fmt.Sprintf("%.0f-%.0f", liveEv.LowerStrike, liveEv.UpperStrike)
+			diag.Details["oi_sum"] = liveEv.OISumOrSpike
+			diag.Details["oi_threshold"] = liveEv.OIThreshold
+			if liveEv.Decision == "SIGNAL_TAKEN" || liveEv.Decision == "TRADE_EXECUTED" {
+				diag.PassedCriteria = append(diag.PassedCriteria, liveEv.Reason)
+			} else if liveEv.Decision == "SKIPPED_OI_FILTER" || liveEv.Decision == "TRADE_BLOCKED" {
+				diag.RejectionReasons = append(diag.RejectionReasons, liveEv.Reason)
+			}
+			diagnostics = append(diagnostics, diag)
+			continue
+		}
+
+		if evs := auditByMin[timeHM]; len(evs) > 0 {
+			lastEv := evs[len(evs)-1]
+			diag.Status = lastEv.Decision
+			diag.Verdict = fmt.Sprintf("[%s] %s", lastEv.SetupName, lastEv.Reason)
+			diag.Details["box"] = fmt.Sprintf("%.0f-%.0f", lastEv.LowerStrike, lastEv.UpperStrike)
+			diag.Details["oi_sum"] = lastEv.OISumOrSpike
+			diag.Details["oi_threshold"] = lastEv.OIThreshold
+			if lastEv.Decision == "SIGNAL_TAKEN" {
+				diag.PassedCriteria = append(diag.PassedCriteria, lastEv.Reason)
+				events = append(events, data.StrategyEvent{
+					EventTime: closeTime,
+					Symbol:    symbol,
+					Strategy:  "OPTIONS_OI_BREAKOUT",
+					Stage:     "SIGNAL_TAKEN",
+					Severity:  "INFO",
+					Title:     fmt.Sprintf("%s: SIGNAL_TAKEN", lastEv.SetupName),
+					Reason:    lastEv.Reason,
+				})
+			} else if lastEv.Decision == "SKIPPED_OI_FILTER" {
+				diag.RejectionReasons = append(diag.RejectionReasons, lastEv.Reason)
+			}
+			diagnostics = append(diagnostics, diag)
+			continue
+		}
+
+		snap := eng.GetStateSnapshot()
+		oiNote := ""
+		if !hasOISnapshots {
+			oiNote = " (no stored 3m OI snapshots for this date; price-only replay)"
+		}
+		diag.Status = "WATCHING"
+		diag.Verdict = fmt.Sprintf("Box %.0f–%.0f | Support:%s(%d) | Resist:%s(%d)%s",
+			snap.LowerStrike, snap.UpperStrike, snap.SupportState, snap.SupportCandles, snap.ResistanceState, snap.ResistanceCandles, oiNote)
 		diagnostics = append(diagnostics, diag)
 	}
 

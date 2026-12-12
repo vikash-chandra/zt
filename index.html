@@ -12807,6 +12807,7 @@
                         <option value="LOW_VOLUME">Low Volume Scalp</option>
                         <option value="FAKE_BREAKOUT">Fake Breakout</option>
                         <option value="OPTIONS_SUPERTREND">Options SuperTrend</option>
+                        <option value="OPTIONS_OI_BREAKOUT">OI Breakout (1m/3m)</option>
                     </select>
 
                     <select id="stock-audit-timeframe-select" onchange="onAuditTimeframeChange(this.value)"
@@ -23026,8 +23027,13 @@
             currentAuditTimeframe = defaultTimeframe || '';
 
             if (isIndexSymbol(currentAuditSymbol)) {
-                currentAuditStrategy = 'OPTIONS_SUPERTREND';
-                currentAuditTimeframe = defaultTimeframe || '5m';
+                if (defaultStrategy === 'OPTIONS_OI_BREAKOUT' || window.activeOptionsTradeSubTab === 'oi') {
+                    currentAuditStrategy = 'OPTIONS_OI_BREAKOUT';
+                    currentAuditTimeframe = defaultTimeframe || '1m';
+                } else {
+                    currentAuditStrategy = 'OPTIONS_SUPERTREND';
+                    currentAuditTimeframe = defaultTimeframe || '5m';
+                }
             } else if (defaultStrategy && defaultStrategy !== 'ALL' && defaultStrategy !== 'EMAS5_BREAKOUT') {
                 const upper = defaultStrategy.toUpperCase();
                 if (upper.includes('EMA') || upper.includes('S5')) {
@@ -23097,7 +23103,13 @@
                 return;
             }
             const todayStr = window.ISTTime ? (window.ISTTime.getTodayDate ? window.ISTTime.getTodayDate() : window.ISTTime.getEffectiveTradingDate()) : new Date().toISOString().split('T')[0];
-            openStockAuditModal(sym, todayStr, 'EMAS5_BREAKOUT', currentStockTimeframe || '5m');
+            if (isIndexSymbol(sym) && window.activeOptionsTradeSubTab === 'oi') {
+                openStockAuditModal(sym, todayStr, 'OPTIONS_OI_BREAKOUT', '1m');
+            } else if (isIndexSymbol(sym)) {
+                openStockAuditModal(sym, todayStr, 'OPTIONS_SUPERTREND', currentStockTimeframe || '5m');
+            } else {
+                openStockAuditModal(sym, todayStr, 'EMAS5_BREAKOUT', currentStockTimeframe || '5m');
+            }
         }
         window.openCurrentStockAudit = openCurrentStockAudit;
 
