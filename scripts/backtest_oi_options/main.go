@@ -41,8 +41,9 @@ func main() {
 	fromFlag := flag.String("from", "", "Start date YYYY-MM-DD (default: 14 days ago)")
 	toFlag := flag.String("to", "", "End date YYYY-MM-DD (default: today)")
 	strikeMode := flag.String("strike-mode", "1_ITM", "ATM or 1_ITM")
-	spotSL := flag.Float64("spot-sl", 25.0, "Initial Spot SL in index points")
-	gannTarget := flag.Int("gann-target", 2, "Gann target level for full exit (0 = trail only)")
+	spotSL := flag.Float64("spot-sl", 30.0, "Initial Spot SL in index points")
+	maxLoss := flag.Float64("max-loss", 1000.0, "Max loss per trade in INR")
+	gannTarget := flag.Int("gann-target", 0, "Gann target level for full exit (0 = trail only)")
 	slippage := flag.Float64("slippage", 0.75, "Slippage per unit on entry and exit (INR)")
 	flag.Parse()
 
@@ -62,7 +63,7 @@ func main() {
 	if *toFlag != "" {
 		toDate = *toFlag
 	}
-	fromDate := nowIST.AddDate(0, 0, -14).Format("2006-01-02")
+	fromDate := nowIST.AddDate(0, 0, -21).Format("2006-01-02")
 	if *fromFlag != "" {
 		fromDate = *fromFlag
 	}
@@ -98,6 +99,20 @@ func main() {
 		}
 
 		eng.ResetDailyState()
+		if priorRecs, qErr := db.GetCandlesBefore(ctx, "candles_1m", spec.SpotToken, d, 420); qErr == nil && len(priorRecs) > 0 {
+			prior1m := make([]data.Candle, 0, len(priorRecs))
+			for _, rc := range priorRecs {
+				prior1m = append(prior1m, data.Candle{
+					Time:   data.NormalizeToIST(rc.Time),
+					Open:   rc.Open,
+					High:   rc.High,
+					Low:    rc.Low,
+					Close:  rc.Close,
+					Volume: rc.Volume,
+				})
+			}
+			eng.Seed1mCandles(prior1m)
+		}
 		oiBuf.ResetDay(spec.Name)
 		oiBuf.IngestSnapshots(spec.Name, snaps, true)
 
@@ -106,6 +121,7 @@ func main() {
 			BaseLotSize:     spec.BaseLotSize,
 			SpotSLPoints:    *spotSL,
 			MaxOptionSLPct:  30.0,
+			MaxLossPerTrade: *maxLoss,
 			GannTargetLevel: *gannTarget,
 			GannPartialPct:  50.0,
 			TimeStopMinutes: 30,
@@ -146,6 +162,9 @@ func main() {
 				}
 				estPrem := math.Max(1.0, pos.EntryPremium+spotMove*deltaFactor)
 				act, exitQty, reason := mgr.EvaluateTick(c.Close, estPrem, cTime.Add(1*time.Minute))
+				if act == "NONE" {
+					act, exitQty, reason = mgr.EvaluateOn1mCandleClose(&c, estPrem)
+				}
 				if act == "EXIT_SPOT_SL" || act == "EXIT_OPTION_SL" || act == "EXIT_GANN_TARGET" || act == "EXIT_TIME_STOP" || act == "EXIT_EOD" {
 					exitPrem := math.Max(0.5, estPrem-*slippage)
 					gross := (exitPrem - pos.EntryPremium) * float64(exitQty)

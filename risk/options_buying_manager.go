@@ -10,12 +10,13 @@ import (
 	"zerodha-trading/scanner"
 )
 
-// OptionsBuyingConfig configures risk management, ±25-pt Spot SL, and Gann Square-of-9 trailing.
+// OptionsBuyingConfig configures risk management, ±30-pt Spot SL, ₹1000 Max Loss, and Gann Square-of-9 candle-close trailing.
 type OptionsBuyingConfig struct {
 	IndexSymbol       string
 	BaseLotSize       int
-	SpotSLPoints      float64 // Default 25.0 index points from EntrySpot
+	SpotSLPoints      float64 // Default 30.0 index points from EntrySpot
 	MaxOptionSLPct    float64 // Worst-case option premium SL safety cap (e.g. 30%)
+	MaxLossPerTrade   float64 // Max loss per trade in INR (default 1000.0)
 	GannTargetLevel   int     // Full profit booking at Gann level k (1-indexed; 0 = trail only)
 	GannPartialPct    float64 // Partial booking % at Gann Level 1 (e.g. 50.0)
 	TimeStopMinutes   int     // Exit flat/negative trade after N minutes (0 = disabled)
@@ -66,10 +67,13 @@ type OptionsBuyingManager struct {
 // NewOptionsBuyingManager creates a new OptionsBuyingManager.
 func NewOptionsBuyingManager(cfg OptionsBuyingConfig, initialBalance float64) *OptionsBuyingManager {
 	if cfg.SpotSLPoints <= 0 {
-		cfg.SpotSLPoints = 25.0
+		cfg.SpotSLPoints = 30.0
 	}
 	if cfg.MaxOptionSLPct <= 0 {
 		cfg.MaxOptionSLPct = 30.0
+	}
+	if cfg.MaxLossPerTrade <= 0 {
+		cfg.MaxLossPerTrade = 1000.0
 	}
 	if cfg.MaxTradesPerDay <= 0 {
 		cfg.MaxTradesPerDay = 4
@@ -95,6 +99,9 @@ func (m *OptionsBuyingManager) UpdateConfig(cfg OptionsBuyingConfig) {
 	}
 	if cfg.MaxOptionSLPct > 0 {
 		m.cfg.MaxOptionSLPct = cfg.MaxOptionSLPct
+	}
+	if cfg.MaxLossPerTrade > 0 {
+		m.cfg.MaxLossPerTrade = cfg.MaxLossPerTrade
 	}
 	if cfg.GannTargetLevel >= 0 {
 		m.cfg.GannTargetLevel = cfg.GannTargetLevel
@@ -159,7 +166,14 @@ func (m *OptionsBuyingManager) RecoverFromDB(dayStr string, tradesToday int, act
 			}
 		}
 		if active.OptionSL == 0 && active.EntryPremium > 0 {
-			active.OptionSL = roundOptionTick(math.Max(0.05, active.EntryPremium*(1.0-m.cfg.MaxOptionSLPct/100.0)))
+			optSL := roundOptionTick(math.Max(0.05, active.EntryPremium*(1.0-m.cfg.MaxOptionSLPct/100.0)))
+			if m.cfg.MaxLossPerTrade > 0 && active.Quantity > 0 {
+				mlSL := roundOptionTick(math.Max(0.05, active.EntryPremium-(m.cfg.MaxLossPerTrade/float64(active.Quantity))))
+				if mlSL > optSL {
+					optSL = mlSL
+				}
+			}
+			active.OptionSL = optSL
 		}
 		if active.LatestPremium == 0 {
 			active.LatestPremium = active.EntryPremium
@@ -234,6 +248,12 @@ func (m *OptionsBuyingManager) OpenPosition(
 	}
 
 	optionSL := roundOptionTick(math.Max(0.05, entryPremium*(1.0-m.cfg.MaxOptionSLPct/100.0)))
+	if m.cfg.MaxLossPerTrade > 0 && qty > 0 {
+		maxLossSL := roundOptionTick(math.Max(0.05, entryPremium-(m.cfg.MaxLossPerTrade/float64(qty))))
+		if maxLossSL > optionSL {
+			optionSL = maxLossSL
+		}
+	}
 
 	gannResp := scanner.CalculateGannLevelsWithCount(m.cfg.IndexSymbol, "custom", entrySpot, entrySpot, 10)
 	var targets []scanner.GannLevelTarget
@@ -342,84 +362,100 @@ func (m *OptionsBuyingManager) EvaluateTick(spotPrice, optionPremium float64, no
 		}
 	}
 
-	// 3. Option Premium SL Check
+	// 3. Option Premium SL Check (₹1,000 Max Loss / % safety cap)
 	if pos.LatestPremium > 0 && pos.LatestPremium <= pos.OptionSL {
 		return "EXIT_OPTION_SL", pos.RemainingQty, fmt.Sprintf("Option SL hit (prem %.2f <= %.2f)", pos.LatestPremium, pos.OptionSL)
 	}
 
-	// 4. Gann Square-of-9 Level Touch Evaluation
-	if pos.LatestSpot > 0 && len(pos.GannLevels) > 0 {
-		for idx := pos.HighestGannIdx + 1; idx < len(pos.GannLevels); idx++ {
-			lvl := pos.GannLevels[idx]
-			touched := false
-			if pos.OptionType == "CE" && pos.LatestSpot >= lvl.Price {
-				touched = true
-			} else if pos.OptionType == "PE" && pos.LatestSpot <= lvl.Price {
-				touched = true
-			}
-			if !touched {
-				break
-			}
-
-			pos.HighestGannIdx = idx
-			if idx < len(pos.GannPremSnapshot) {
-				pos.GannPremSnapshot[idx] = pos.LatestPremium
-			}
-
-			// Full target booking if configured GannTargetLevel reached (1-indexed: idx+1)
-			if m.cfg.GannTargetLevel > 0 && (idx+1) >= m.cfg.GannTargetLevel {
-				return "EXIT_GANN_TARGET", pos.RemainingQty, fmt.Sprintf("Gann %s (%.2f) target reached", lvl.Label, lvl.Price)
-			}
-
-			// Ratchet SpotSL & OptionSL monotonically
-			if idx == 0 {
-				// Level 1 touched -> move SpotSL to EntrySpot (breakeven) & OptionSL to EntryPremium
-				if pos.OptionType == "CE" && pos.EntrySpot > pos.SpotSL {
-					pos.SpotSL = pos.EntrySpot
-				} else if pos.OptionType == "PE" && pos.EntrySpot < pos.SpotSL {
-					pos.SpotSL = pos.EntrySpot
-				}
-				if pos.EntryPremium > pos.OptionSL && pos.EntryPremium < pos.LatestPremium {
-					pos.OptionSL = roundOptionTick(pos.EntryPremium)
-				}
-				// Partial profit book at Level 1 if multi-lot
-				if !pos.PartialBooked && m.cfg.GannPartialPct > 0 && pos.LotSize > 0 && pos.RemainingQty >= pos.LotSize*2 {
-					lots := pos.RemainingQty / pos.LotSize
-					bookLots := int(math.Floor(float64(lots) * (m.cfg.GannPartialPct / 100.0)))
-					if bookLots >= 1 && bookLots < lots {
-						bookQty := bookLots * pos.LotSize
-						pos.PartialBooked = true
-						pos.RemainingQty -= bookQty
-						pnl := (pos.LatestPremium - pos.EntryPremium) * float64(bookQty)
-						m.dailyPnL += pnl
-						m.paperBalance += pnl
-						return "PARTIAL_BOOK_GANN", bookQty, fmt.Sprintf("Gann %s (%.2f) partial book %d qty; SL->BE", lvl.Label, lvl.Price, bookQty)
-					}
-				}
-				return "TRAIL_GANN", 0, fmt.Sprintf("Gann %s (%.2f) touched; SpotSL->%.2f OptSL->%.2f", lvl.Label, lvl.Price, pos.SpotSL, pos.OptionSL)
-			}
-
-			// Level >= 2 touched -> move SpotSL to Level (idx-1) & OptionSL to premium at Level (idx-1)
-			prevLvl := pos.GannLevels[idx-1]
-			if pos.OptionType == "CE" && prevLvl.Price > pos.SpotSL {
-				pos.SpotSL = prevLvl.Price
-			} else if pos.OptionType == "PE" && prevLvl.Price < pos.SpotSL {
-				pos.SpotSL = prevLvl.Price
-			}
-			prevPrem := pos.GannPremSnapshot[idx-1]
-			if prevPrem > pos.OptionSL && prevPrem < pos.LatestPremium {
-				pos.OptionSL = roundOptionTick(prevPrem)
-			}
-			return "TRAIL_GANN", 0, fmt.Sprintf("Gann %s (%.2f) touched; SpotSL->%.2f OptSL->%.2f", lvl.Label, lvl.Price, pos.SpotSL, pos.OptionSL)
-		}
-	}
-
-	// 5. Time-Stop if trade hasn't reached Gann Level 1 and is flat/negative after TimeStopMinutes
+	// 4. Time-Stop if trade hasn't reached Gann Level 1 and is flat/negative after TimeStopMinutes
 	if m.cfg.TimeStopMinutes > 0 && pos.HighestGannIdx < 0 {
 		heldMin := nowIST.Sub(pos.CreatedAt).Minutes()
 		if heldMin >= float64(m.cfg.TimeStopMinutes) && pos.LatestPremium <= pos.EntryPremium*1.05 {
 			return "EXIT_TIME_STOP", pos.RemainingQty, fmt.Sprintf("Time-stop after %.0fm (<5%% gain)", heldMin)
 		}
+	}
+
+	return "NONE", 0, ""
+}
+
+// EvaluateOn1mCandleClose trails SpotSL & OptionSL by Gann Square-of-9 levels ONLY when a 1m spot candle
+// closes above a Gann level (for CE) or closes below a Gann level (for PE), moving SL to the previous Gann level.
+func (m *OptionsBuyingManager) EvaluateOn1mCandleClose(spotCandle *data.Candle, optionPremium float64) (string, int, string) {
+	if spotCandle == nil || spotCandle.Close <= 0 {
+		return "NONE", 0, ""
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	pos := m.activePosition
+	if pos == nil || len(pos.GannLevels) == 0 {
+		return "NONE", 0, ""
+	}
+	pos.LatestSpot = spotCandle.Close
+	if optionPremium > 0 {
+		pos.LatestPremium = optionPremium
+		if optionPremium > pos.HighestPremium {
+			pos.HighestPremium = optionPremium
+		}
+	}
+
+	for idx := pos.HighestGannIdx + 1; idx < len(pos.GannLevels); idx++ {
+		lvl := pos.GannLevels[idx]
+		closedBeyond := false
+		if pos.OptionType == "CE" && spotCandle.Close > lvl.Price {
+			closedBeyond = true
+		} else if pos.OptionType == "PE" && spotCandle.Close < lvl.Price {
+			closedBeyond = true
+		}
+		if !closedBeyond {
+			break
+		}
+
+		pos.HighestGannIdx = idx
+		if idx < len(pos.GannPremSnapshot) {
+			pos.GannPremSnapshot[idx] = pos.LatestPremium
+		}
+
+		if m.cfg.GannTargetLevel > 0 && (idx+1) >= m.cfg.GannTargetLevel {
+			return "EXIT_GANN_TARGET", pos.RemainingQty, fmt.Sprintf("Gann %s (%.2f) candle-close target reached", lvl.Label, lvl.Price)
+		}
+
+		if idx == 0 {
+			if pos.OptionType == "CE" && pos.EntrySpot > pos.SpotSL {
+				pos.SpotSL = pos.EntrySpot
+			} else if pos.OptionType == "PE" && pos.EntrySpot < pos.SpotSL {
+				pos.SpotSL = pos.EntrySpot
+			}
+			if pos.EntryPremium > pos.OptionSL && pos.EntryPremium < pos.LatestPremium {
+				pos.OptionSL = roundOptionTick(pos.EntryPremium)
+			}
+			if !pos.PartialBooked && m.cfg.GannPartialPct > 0 && pos.LotSize > 0 && pos.RemainingQty >= pos.LotSize*2 {
+				lots := pos.RemainingQty / pos.LotSize
+				bookLots := int(math.Floor(float64(lots) * (m.cfg.GannPartialPct / 100.0)))
+				if bookLots >= 1 && bookLots < lots {
+					bookQty := bookLots * pos.LotSize
+					pos.PartialBooked = true
+					pos.RemainingQty -= bookQty
+					pnl := (pos.LatestPremium - pos.EntryPremium) * float64(bookQty)
+					m.dailyPnL += pnl
+					m.paperBalance += pnl
+					return "PARTIAL_BOOK_GANN", bookQty, fmt.Sprintf("Gann %s (%.2f) close partial book %d qty; SL->BE", lvl.Label, lvl.Price, bookQty)
+				}
+			}
+			return "TRAIL_GANN", 0, fmt.Sprintf("Gann %s (%.2f) candle close; SpotSL->%.2f (Entry) OptSL->%.2f", lvl.Label, lvl.Price, pos.SpotSL, pos.OptionSL)
+		}
+
+		prevLvl := pos.GannLevels[idx-1]
+		if pos.OptionType == "CE" && prevLvl.Price > pos.SpotSL {
+			pos.SpotSL = prevLvl.Price
+		} else if pos.OptionType == "PE" && prevLvl.Price < pos.SpotSL {
+			pos.SpotSL = prevLvl.Price
+		}
+		prevPrem := pos.GannPremSnapshot[idx-1]
+		if prevPrem > pos.OptionSL && prevPrem < pos.LatestPremium {
+			pos.OptionSL = roundOptionTick(prevPrem)
+		}
+		return "TRAIL_GANN", 0, fmt.Sprintf("Gann %s (%.2f) candle close; SpotSL->%.2f (%s) OptSL->%.2f", lvl.Label, lvl.Price, pos.SpotSL, prevLvl.Label, pos.OptionSL)
 	}
 
 	return "NONE", 0, ""

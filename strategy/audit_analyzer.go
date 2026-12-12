@@ -5891,8 +5891,28 @@ func (a *AuditAnalyzer) replayOptionsOIBreakout(ctx context.Context, symbol, dat
 		}
 	}
 
-	// Replay 1m candles through OIBreakoutEngine
+	// Replay 1m candles through OIBreakoutEngine (seeded with up to 420 prior 1m candles for direction/strike parity)
 	eng := NewOIBreakoutEngine(engCfg)
+	if a.db != nil {
+		if spec, ok := data.ResolveIndexSpec(symbol); ok && spec != nil && spec.SpotToken > 0 {
+			if targetDay, pErr := time.ParseInLocation("2006-01-02", dateStr, data.ISTLocation); pErr == nil {
+				if priorRecs, qErr := a.db.GetCandlesBefore(ctx, "candles_1m", spec.SpotToken, targetDay, 420); qErr == nil && len(priorRecs) > 0 {
+					prior1m := make([]data.Candle, 0, len(priorRecs))
+					for _, rc := range priorRecs {
+						prior1m = append(prior1m, data.Candle{
+							Time:   data.NormalizeToIST(rc.Time),
+							Open:   rc.Open,
+							High:   rc.High,
+							Low:    rc.Low,
+							Close:  rc.Close,
+							Volume: rc.Volume,
+						})
+					}
+					eng.Seed1mCandles(prior1m)
+				}
+			}
+		}
+	}
 	var replayAudit []OIBreakoutAuditEvent
 	eng.SetAuditHandler(func(ev OIBreakoutAuditEvent) {
 		replayAudit = append(replayAudit, ev)

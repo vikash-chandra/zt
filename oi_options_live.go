@@ -79,6 +79,9 @@ func (tb *TradingBot) initOIOptionsSubsystem() {
 				eng.SetInPosition(true)
 			}
 			mgr.RecoverFromDB(todayStr, tradesToday, recoveredPos)
+			if prior1m, err := tb.db.GetLastNCandles("candles_1m", spec.SpotToken, 420); err == nil && len(prior1m) > 0 {
+				eng.Seed1mCandles(prior1m)
+			}
 		}
 
 		tb.oiEngines[spec.Name] = eng
@@ -91,8 +94,9 @@ func (tb *TradingBot) buildOIOptionsConfigs(spec *data.IndexSpec, idxCfg *data.O
 	riskCfg := risk.OptionsBuyingConfig{
 		IndexSymbol:       spec.Name,
 		BaseLotSize:       spec.BaseLotSize,
-		SpotSLPoints:      25.0,
+		SpotSLPoints:      30.0,
 		MaxOptionSLPct:    30.0,
+		MaxLossPerTrade:   1000.0,
 		GannTargetLevel:   2,
 		GannPartialPct:    50.0,
 		TimeStopMinutes:   30,
@@ -158,6 +162,9 @@ func (tb *TradingBot) buildOIOptionsConfigs(spec *data.IndexSpec, idxCfg *data.O
 		}
 		if o.OISpotSLPoints > 0 {
 			riskCfg.SpotSLPoints = o.OISpotSLPoints
+		}
+		if o.OIMaxLossPerTrade > 0 {
+			riskCfg.MaxLossPerTrade = o.OIMaxLossPerTrade
 		}
 		if o.OISLPct > 0 {
 			riskCfg.MaxOptionSLPct = o.OISLPct
@@ -231,6 +238,9 @@ func (tb *TradingBot) buildOIOptionsConfigs(spec *data.IndexSpec, idxCfg *data.O
 		if idxCfg.OISpotSLPoints > 0 {
 			riskCfg.SpotSLPoints = idxCfg.OISpotSLPoints
 		}
+		if idxCfg.OIMaxLossPerTrade > 0 {
+			riskCfg.MaxLossPerTrade = idxCfg.OIMaxLossPerTrade
+		}
 		if idxCfg.OISLPct > 0 {
 			riskCfg.MaxOptionSLPct = idxCfg.OISLPct
 		}
@@ -298,10 +308,32 @@ func (tb *TradingBot) onIndex1mCandleClose(candle *data.Candle) {
 
 	tb.oiMu.RLock()
 	eng := tb.oiEngines[spec.Name]
+	mgr := tb.oiBuyManagers[spec.Name]
 	oiBuf := tb.oiDeltaBuffer
 	tb.oiMu.RUnlock()
 	if eng == nil || oiBuf == nil {
 		return
+	}
+
+	// Trail Gann SL on 1m candle close (CE closes above Gann level / PE closes below Gann level)
+	if mgr != nil {
+		if pos := mgr.GetActivePosition(); pos != nil && !pos.ExitFailed {
+			optLTP := pos.LatestPremium
+			if tb.kiteClient != nil {
+				optKey := pos.Exchange + ":" + pos.OptionSymbol
+				if qMap, err := tb.kiteClient.GetQuote(optKey); err == nil {
+					if q, ok := qMap[optKey]; ok && q.LastPrice > 0 {
+						optLTP = q.LastPrice
+					}
+				}
+			}
+			act, exitQty, reason := mgr.EvaluateOn1mCandleClose(candle, optLTP)
+			if act != "NONE" {
+				optionsExec := execution.NewOptionsExecutor(tb.kiteClient, tb.logger.Logger, false)
+				optionsExec.SetStrategy("OPTIONS_OI_BREAKOUT")
+				tb.handleOIBuyManagerAction(spec, idxCfg, mgr, eng, optionsExec, pos, act, exitQty, reason, candle.Close, optLTP, data.NowIST())
+			}
+		}
 	}
 
 	if sig := eng.On1mCandleClose(candle, oiBuf); sig != nil {
@@ -531,90 +563,128 @@ func (tb *TradingBot) runOIOptionsBotLoop(loc *time.Location) {
 				}
 
 				act, exitQty, reason := mgr.EvaluateTick(spotLTP, optLTP, nowIST)
-				switch act {
-				case "PARTIAL_BOOK_GANN":
-					if exitQty > 0 {
-						if idxCfg.OIIsLive && pos.SLOrderID != "" {
-							_ = optionsExec.CancelOptionOrder(pos.SLOrderID)
-							mgr.SetSLOrderID("")
-						}
-						_, fillPx, err := optionsExec.ExecuteOptionOrder(pos.OptionSymbol, "SELL", exitQty, optLTP, pos.Exchange, idxCfg.OIIsLive)
-						if err == nil && tb.db != nil {
-							if pos.TradeID > 0 {
-								if updated := mgr.GetActivePosition(); updated != nil {
-									_ = tb.db.UpdateTradeQuantity(tb.ctx, pos.TradeID, updated.RemainingQty)
-									if idxCfg.OIIsLive && updated.OptionSL > 0 {
-										if slOrdID, slErr := optionsExec.PlaceOptionBuySLOrder(pos.OptionSymbol, updated.RemainingQty, updated.OptionSL, pos.Exchange, true); slErr == nil && slOrdID != "" {
-											mgr.SetSLOrderID(slOrdID)
-										}
-									}
-								}
+				if act != "NONE" {
+					tb.handleOIBuyManagerAction(spec, idxCfg, mgr, eng, optionsExec, pos, act, exitQty, reason, spotLTP, optLTP, nowIST)
+				}
+			}
+		}
+	}
+}
+
+func (tb *TradingBot) handleOIBuyManagerAction(
+	spec *data.IndexSpec,
+	idxCfg *data.OptionsIndexConfig,
+	mgr *risk.OptionsBuyingManager,
+	eng *strategy.OIBreakoutEngine,
+	optionsExec *execution.OptionsExecutor,
+	pos *risk.OptionsBuyingPosition,
+	act string,
+	exitQty int,
+	reason string,
+	spotLTP, optLTP float64,
+	nowIST time.Time,
+) {
+	switch act {
+	case "TRAIL_GANN":
+		if idxCfg != nil && idxCfg.OIIsLive && pos.SLOrderID != "" {
+			if updated := mgr.GetActivePosition(); updated != nil && updated.OptionSL > 0 {
+				_ = optionsExec.CancelOptionOrder(pos.SLOrderID)
+				if slOrdID, slErr := optionsExec.PlaceOptionBuySLOrder(pos.OptionSymbol, updated.RemainingQty, updated.OptionSL, pos.Exchange, true); slErr == nil && slOrdID != "" {
+					mgr.SetSLOrderID(slOrdID)
+				}
+			}
+		}
+		tb.recordOIAuditEvent(strategy.OIBreakoutAuditEvent{
+			EventTime: nowIST,
+			Symbol:    spec.Name,
+			SetupName: pos.SetupName,
+			Decision:  "TRAIL_GANN",
+			SpotPrice: spotLTP,
+			Reason:    reason,
+		})
+	case "PARTIAL_BOOK_GANN":
+		if exitQty > 0 {
+			if idxCfg != nil && idxCfg.OIIsLive && pos.SLOrderID != "" {
+				_ = optionsExec.CancelOptionOrder(pos.SLOrderID)
+				mgr.SetSLOrderID("")
+			}
+			_, fillPx, err := optionsExec.ExecuteOptionOrder(pos.OptionSymbol, "SELL", exitQty, optLTP, pos.Exchange, idxCfg != nil && idxCfg.OIIsLive)
+			if err == nil && tb.db != nil {
+				if pos.TradeID > 0 {
+					if updated := mgr.GetActivePosition(); updated != nil {
+						_ = tb.db.UpdateTradeQuantity(tb.ctx, pos.TradeID, updated.RemainingQty)
+						if idxCfg != nil && idxCfg.OIIsLive && updated.OptionSL > 0 {
+							if slOrdID, slErr := optionsExec.PlaceOptionBuySLOrder(pos.OptionSymbol, updated.RemainingQty, updated.OptionSL, pos.Exchange, true); slErr == nil && slOrdID != "" {
+								mgr.SetSLOrderID(slOrdID)
 							}
-							pnl := (fillPx - pos.EntryPremium) * float64(exitQty)
-							if tid, err := tb.db.CreateLiveTrade(tb.ctx, pos.OptionSymbol, "BUY", exitQty, pos.EntryPremium, pos.CreatedAt, pos.ExpiryDate, "OPTIONS_OI_BREAKOUT"); err == nil {
-								if cErr := tb.db.CloseLiveTrade(tb.ctx, tid, fillPx, nowIST, pnl, "PARTIAL_GANN"); cErr != nil {
-									tb.logger.Error("[OI_BREAKOUT] Failed to close partial trade in DB", map[string]interface{}{"error": cErr.Error()})
-								}
-							}
-						}
-					}
-				case "EXIT_SPOT_SL", "EXIT_OPTION_SL", "EXIT_GANN_TARGET", "EXIT_TIME_STOP", "EXIT_EOD":
-					if exitQty > 0 {
-						alreadyClosedByBrokerSL := false
-						fillPx := optLTP
-						if idxCfg.OIIsLive && pos.SLOrderID != "" && tb.kiteClient != nil {
-							if hist, hErr := tb.kiteClient.GetOrderHistory(pos.SLOrderID); hErr == nil && len(hist) > 0 {
-								latest := hist[len(hist)-1]
-								if strings.ToUpper(latest.Status) == "COMPLETE" {
-									alreadyClosedByBrokerSL = true
-									if latest.AveragePrice > 0 {
-										fillPx = latest.AveragePrice
-									}
-								}
-							}
-							if !alreadyClosedByBrokerSL {
-								_ = optionsExec.CancelOptionOrder(pos.SLOrderID)
-							}
-						}
-						var err error
-						if !alreadyClosedByBrokerSL {
-							_, fillPx, err = optionsExec.ExecuteOptionOrder(pos.OptionSymbol, "SELL", exitQty, optLTP, pos.Exchange, idxCfg.OIIsLive)
-						}
-						if err == nil {
-							pnl := mgr.ClosePosition(fillPx)
-							eng.SetInPosition(false)
-							if tb.db != nil && pos.TradeID > 0 {
-								if cErr := tb.db.CloseLiveTrade(tb.ctx, pos.TradeID, fillPx, nowIST, pnl, act); cErr != nil {
-									tb.logger.Error("[OI_BREAKOUT] Failed to close trade in DB", map[string]interface{}{"error": cErr.Error()})
-								}
-							}
-							tb.recordOIAuditEvent(strategy.OIBreakoutAuditEvent{
-								EventTime: nowIST,
-								Symbol:    spec.Name,
-								SetupName: pos.SetupName,
-								Decision:  "TRADE_EXITED",
-								SpotPrice: spotLTP,
-								Reason:    fmt.Sprintf("Exited %s @ ₹%.2f | PnL ₹%.2f | Action=%s (%s)", pos.OptionSymbol, fillPx, pnl, act, reason),
-							})
-							tb.logger.Info("[OI_BREAKOUT] Exited Option Position", map[string]interface{}{
-								"index":  spec.Name,
-								"symbol": pos.OptionSymbol,
-								"action": act,
-								"reason": reason,
-								"pnl":    pnl,
-							})
-						} else {
-							mgr.MarkExitFailed(true)
-							tb.logger.Error("[OI_BREAKOUT] Exit order failed after max retries; halting auto-retry for position", map[string]interface{}{
-								"index":   spec.Name,
-								"symbol":  pos.OptionSymbol,
-								"action":  act,
-								"retries": optionsExec.GetMaxOrderRetries(),
-								"error":   err.Error(),
-							})
 						}
 					}
 				}
+				pnl := (fillPx - pos.EntryPremium) * float64(exitQty)
+				if tid, err := tb.db.CreateLiveTrade(tb.ctx, pos.OptionSymbol, "BUY", exitQty, pos.EntryPremium, pos.CreatedAt, pos.ExpiryDate, "OPTIONS_OI_BREAKOUT"); err == nil {
+					if cErr := tb.db.CloseLiveTrade(tb.ctx, tid, fillPx, nowIST, pnl, "PARTIAL_GANN"); cErr != nil {
+						tb.logger.Error("[OI_BREAKOUT] Failed to close partial trade in DB", map[string]interface{}{"error": cErr.Error()})
+					}
+				}
+			}
+		}
+	case "EXIT_SPOT_SL", "EXIT_OPTION_SL", "EXIT_GANN_TARGET", "EXIT_TIME_STOP", "EXIT_EOD":
+		if exitQty > 0 {
+			alreadyClosedByBrokerSL := false
+			fillPx := optLTP
+			isLive := idxCfg != nil && idxCfg.OIIsLive
+			if isLive && pos.SLOrderID != "" && tb.kiteClient != nil {
+				if hist, hErr := tb.kiteClient.GetOrderHistory(pos.SLOrderID); hErr == nil && len(hist) > 0 {
+					latest := hist[len(hist)-1]
+					if strings.ToUpper(latest.Status) == "COMPLETE" {
+						alreadyClosedByBrokerSL = true
+						if latest.AveragePrice > 0 {
+							fillPx = latest.AveragePrice
+						}
+					}
+				}
+				if !alreadyClosedByBrokerSL {
+					_ = optionsExec.CancelOptionOrder(pos.SLOrderID)
+				}
+			}
+			var err error
+			if !alreadyClosedByBrokerSL {
+				_, fillPx, err = optionsExec.ExecuteOptionOrder(pos.OptionSymbol, "SELL", exitQty, optLTP, pos.Exchange, isLive)
+			}
+			if err == nil {
+				pnl := mgr.ClosePosition(fillPx)
+				if eng != nil {
+					eng.SetInPosition(false)
+				}
+				if tb.db != nil && pos.TradeID > 0 {
+					if cErr := tb.db.CloseLiveTrade(tb.ctx, pos.TradeID, fillPx, nowIST, pnl, act); cErr != nil {
+						tb.logger.Error("[OI_BREAKOUT] Failed to close trade in DB", map[string]interface{}{"error": cErr.Error()})
+					}
+				}
+				tb.recordOIAuditEvent(strategy.OIBreakoutAuditEvent{
+					EventTime: nowIST,
+					Symbol:    spec.Name,
+					SetupName: pos.SetupName,
+					Decision:  "TRADE_EXITED",
+					SpotPrice: spotLTP,
+					Reason:    fmt.Sprintf("Exited %s @ ₹%.2f | PnL ₹%.2f | Action=%s (%s)", pos.OptionSymbol, fillPx, pnl, act, reason),
+				})
+				tb.logger.Info("[OI_BREAKOUT] Exited Option Position", map[string]interface{}{
+					"index":  spec.Name,
+					"symbol": pos.OptionSymbol,
+					"action": act,
+					"reason": reason,
+					"pnl":    pnl,
+				})
+			} else {
+				mgr.MarkExitFailed(true)
+				tb.logger.Error("[OI_BREAKOUT] Exit order failed after max retries; halting auto-retry for position", map[string]interface{}{
+					"index":   spec.Name,
+					"symbol":  pos.OptionSymbol,
+					"action":  act,
+					"retries": optionsExec.GetMaxOrderRetries(),
+					"error":   err.Error(),
+				})
 			}
 		}
 	}
@@ -656,11 +726,12 @@ func (tb *TradingBot) handleOIOptionsState(w http.ResponseWriter, r *http.Reques
 		tradesToday, dailyPnL, paperBal = mgr.GetStats()
 	}
 
-	var lowerOIDeltas, upperOIDeltas []data.StrikeOIDeltaBar
+	var lowerOIDeltas, upperOIDeltas, threeStrikeDeltas []data.StrikeOIDeltaBar
 	if oiBuf != nil && engSnap.Initialized {
 		now := data.NowIST()
 		lowerOIDeltas = oiBuf.GetCompletedDeltas(spec.Name, engSnap.LowerStrike, now, 3)
 		upperOIDeltas = oiBuf.GetCompletedDeltas(spec.Name, engSnap.UpperStrike, now, 3)
+		threeStrikeDeltas = oiBuf.GetThreeStrikeCompletedDeltas(spec.Name, engSnap.LowerStrike, engSnap.UpperStrike, 0, now, 3)
 	}
 
 	// Fetch day-wise OPTIONS_OI_BREAKOUT trades from DB
@@ -733,8 +804,9 @@ func (tb *TradingBot) handleOIOptionsState(w http.ResponseWriter, r *http.Reques
 		"trades_today":    tradesToday,
 		"daily_pnl":       dailyPnL,
 		"paper_balance":   paperBal,
-		"lower_oi_bars":   lowerOIDeltas,
-		"upper_oi_bars":   upperOIDeltas,
+		"lower_oi_bars":        lowerOIDeltas,
+		"upper_oi_bars":        upperOIDeltas,
+		"three_strike_oi_bars": threeStrikeDeltas,
 		"trades":          trades,
 		"total_trades":    len(trades),
 		"total_pnl":       totalPnL,

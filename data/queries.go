@@ -1618,7 +1618,8 @@ type OptionsIndexConfig struct {
 	OICEBMaxBreakout        float64   `json:"oi_ce_b_max_breakout"`
 	OICEBRetestWindow       int       `json:"oi_ce_b_retest_window"`
 	OICEBMinBodyPct         float64   `json:"oi_ce_b_min_body_pct"`
-	OISpotSLPoints          float64   `json:"oi_spot_sl_points"`
+	OISpotSLPoints           float64   `json:"oi_spot_sl_points"`
+	OIMaxLossPerTrade        float64   `json:"oi_max_loss_per_trade"`
 	OIGannTargetLevel       int       `json:"oi_gann_target_level"`
 	OIGannPartialPct        float64   `json:"oi_gann_partial_pct"`
 	OISLPct                 float64   `json:"oi_sl_pct"`
@@ -1669,7 +1670,8 @@ const optionsIndexConfigSelectCols = `
 	COALESCE(oi_ce_b_max_breakout, 30.0),
 	COALESCE(oi_ce_b_retest_window, 5),
 	COALESCE(oi_ce_b_min_body_pct, 0.60),
-	COALESCE(oi_spot_sl_points, 25.0),
+	COALESCE(oi_spot_sl_points, 30.0),
+	COALESCE(oi_max_loss_per_trade, 1000.0),
 	COALESCE(oi_gann_target_level, 2),
 	COALESCE(oi_gann_partial_pct, 50.0),
 	COALESCE(oi_sl_pct, 30.0),
@@ -1704,7 +1706,7 @@ func scanOptionsIndexConfig(row interface{ Scan(dest ...interface{}) error }) (O
 		&cfg.OIThreshold, &cfg.OILookbackCount, &cfg.OISpikeBars, &cfg.OIPEBreakdownMin,
 		&cfg.OICEATouchBuffer, &cfg.OICEAMaxPullback, &cfg.OICEAMinRetraceCandles, &cfg.OICEAMaxCloseAbove,
 		&cfg.OICEBMaxBreakout, &cfg.OICEBRetestWindow, &cfg.OICEBMinBodyPct,
-		&cfg.OISpotSLPoints, &cfg.OIGannTargetLevel, &cfg.OIGannPartialPct, &cfg.OISLPct,
+		&cfg.OISpotSLPoints, &cfg.OIMaxLossPerTrade, &cfg.OIGannTargetLevel, &cfg.OIGannPartialPct, &cfg.OISLPct,
 		&cfg.OITimeStopMin, &cfg.OIReentryCooldownCandles,
 		&cfg.MaxOrderRetries, &cfg.OIBaseLotSize, &cfg.OIMaxTradesPerDay, &cfg.OIExpiryType,
 		&cfg.OINextMonthDays, &cfg.OITradeStartTime, &cfg.OILastNewTradeTime, &cfg.OIAutoSquareOffTime,
@@ -1782,7 +1784,7 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 			oi_threshold, oi_lookback_count, oi_spike_bars, oi_pe_breakdown_min,
 			oi_ce_a_touch_buffer, oi_ce_a_max_pullback, oi_ce_a_min_retrace_candles, oi_ce_a_max_close_above,
 			oi_ce_b_max_breakout, oi_ce_b_retest_window, oi_ce_b_min_body_pct,
-			oi_spot_sl_points, oi_gann_target_level, oi_gann_partial_pct, oi_sl_pct,
+			oi_spot_sl_points, oi_max_loss_per_trade, oi_gann_target_level, oi_gann_partial_pct, oi_sl_pct,
 			oi_time_stop_min, oi_reentry_cooldown_candles,
 			max_order_retries, oi_base_lot_size, oi_max_trades_per_day, oi_expiry_type,
 			oi_next_month_days, oi_trade_start_time, oi_last_new_trade_time, oi_auto_square_off_time,
@@ -1795,7 +1797,7 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 			$31, $32, $33, $34, $35, $36, $37, $38, $39, $40,
 			$41, $42, $43, $44, $45, $46, $47, $48, $49, $50,
 			$51, $52, $53, $54, $55, $56, $57, $58, $59, $60,
-			$61, $62, $63, $64, NOW()
+			$61, $62, $63, $64, $65, NOW()
 		)
 		ON CONFLICT (index_symbol) DO UPDATE SET
 			is_active = EXCLUDED.is_active,
@@ -1846,6 +1848,7 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 			oi_ce_b_retest_window = EXCLUDED.oi_ce_b_retest_window,
 			oi_ce_b_min_body_pct = EXCLUDED.oi_ce_b_min_body_pct,
 			oi_spot_sl_points = EXCLUDED.oi_spot_sl_points,
+			oi_max_loss_per_trade = EXCLUDED.oi_max_loss_per_trade,
 			oi_gann_target_level = EXCLUDED.oi_gann_target_level,
 			oi_gann_partial_pct = EXCLUDED.oi_gann_partial_pct,
 			oi_sl_pct = EXCLUDED.oi_sl_pct,
@@ -1941,7 +1944,10 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 			cfg.OICEBMinBodyPct = 0.60
 		}
 		if cfg.OISpotSLPoints <= 0 {
-			cfg.OISpotSLPoints = 25.0
+			cfg.OISpotSLPoints = 30.0
+		}
+		if cfg.OIMaxLossPerTrade <= 0 {
+			cfg.OIMaxLossPerTrade = 1000.0
 		}
 		if cfg.OISLPct <= 0 {
 			cfg.OISLPct = 30.0
@@ -1989,7 +1995,7 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 			cfg.OIThreshold, cfg.OILookbackCount, cfg.OISpikeBars, cfg.OIPEBreakdownMin,
 			cfg.OICEATouchBuffer, cfg.OICEAMaxPullback, cfg.OICEAMinRetraceCandles, cfg.OICEAMaxCloseAbove,
 			cfg.OICEBMaxBreakout, cfg.OICEBRetestWindow, cfg.OICEBMinBodyPct,
-			cfg.OISpotSLPoints, cfg.OIGannTargetLevel, cfg.OIGannPartialPct, cfg.OISLPct,
+			cfg.OISpotSLPoints, cfg.OIMaxLossPerTrade, cfg.OIGannTargetLevel, cfg.OIGannPartialPct, cfg.OISLPct,
 			cfg.OITimeStopMin, cfg.OIReentryCooldownCandles,
 			cfg.MaxOrderRetries, cfg.OIBaseLotSize, cfg.OIMaxTradesPerDay, cfg.OIExpiryType,
 			cfg.OINextMonthDays, cfg.OITradeStartTime, cfg.OILastNewTradeTime, cfg.OIAutoSquareOffTime,

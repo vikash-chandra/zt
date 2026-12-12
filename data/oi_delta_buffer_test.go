@@ -57,3 +57,58 @@ func TestOIDeltaBuffer_EvaluateOIFilter_AndNoLookahead(t *testing.T) {
 		t.Fatalf("expected single-bar bearish spike -1600000 at 09:31, got ok=%v val=%d", okBearAfter, val)
 	}
 }
+
+func TestOIDeltaBuffer_ThreeStrikeCond123_BearishAndBullish(t *testing.T) {
+	day := time.Date(2026, 12, 11, 0, 0, 0, 0, ISTLocation)
+
+	makeThreeStrikeSnaps := func(diffs []int64) []FOStrikeOISnapshot {
+		// Distribute diff across 25800, 25850, 25900 (PutOIChange - CallOIChange)
+		var snaps []FOStrikeOISnapshot
+		var cumDiff int64
+		for i, d := range diffs {
+			ts := day.Add(9*time.Hour + time.Duration(18+i*3)*time.Minute)
+			if i > 0 {
+				cumDiff += d
+			} else {
+				cumDiff = d
+			}
+			// PutOIChange on 25800 = cumDiff, 25850 = 0, 25900 = 0
+			snaps = append(snaps,
+				FOStrikeOISnapshot{Symbol: "NIFTY 50", StrikePrice: 25800, SnapshotTime: ts, PutOIChange: cumDiff, CallOIChange: 0},
+				FOStrikeOISnapshot{Symbol: "NIFTY 50", StrikePrice: 25850, SnapshotTime: ts, PutOIChange: 0, CallOIChange: 0},
+				FOStrikeOISnapshot{Symbol: "NIFTY 50", StrikePrice: 25900, SnapshotTime: ts, PutOIChange: 0, CallOIChange: 0},
+			)
+		}
+		return snaps
+	}
+
+	cases := []struct {
+		name      string
+		diffs     []int64 // diffs[0] is baseline bar (ChangeInDiff=0), diffs[1..] are ChangeInDiff
+		dir       string
+		wantPass  bool
+		wantSubst string
+	}{
+		{"Bearish Cond1 (3x -1.2L)", []int64{0, -120000, -150000, -110000}, "BEARISH", true, "Cond1"},
+		{"Bearish Cond2 (2x -6.5L)", []int64{0, 200000, -650000, -700000}, "BEARISH", true, "Cond2"},
+		{"Bearish Cond3 (1x -15.5L)", []int64{0, 300000, 100000, -1550000}, "BEARISH", true, "Cond3"},
+		{"Bearish Reject (last -14.9L, prev +1L)", []int64{0, -200000, 100000, -1490000}, "BEARISH", false, "not met"},
+		{"Bearish Reject (only 2x -2L)", []int64{0, 50000, -200000, -200000}, "BEARISH", false, "not met"},
+		{"Bullish Cond1 (3x +1.2L)", []int64{0, 120000, 130000, 140000}, "BULLISH", true, "Cond1"},
+		{"Bullish Cond2 (2x +6.5L)", []int64{0, -100000, 650000, 620000}, "BULLISH", true, "Cond2"},
+		{"Bullish Cond3 (1x +16L)", []int64{0, -200000, -100000, 1600000}, "BULLISH", true, "Cond3"},
+		{"Bullish Reject (last +5L, prev -1L)", []int64{0, 200000, -100000, 500000}, "BULLISH", false, "not met"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			buf := NewOIDeltaBuffer(3)
+			buf.IngestSnapshots("NIFTY 50", makeThreeStrikeSnaps(tc.diffs), false)
+			asOf := day.Add(9*time.Hour + time.Duration(18+(len(tc.diffs)-1)*3)*time.Minute + time.Minute)
+			ok, reason, _, _ := buf.EvaluateThreeStrikeOIFilter("NIFTY 50", 25800, 25900, 50, asOf, tc.dir)
+			if ok != tc.wantPass {
+				t.Fatalf("got ok=%v (reason=%s), want %v", ok, reason, tc.wantPass)
+			}
+		})
+	}
+}

@@ -24917,7 +24917,8 @@
             setVal('opt-oi-auto-square', normalizeTimeString(cfg.oi_auto_square_off_time, '15:15:00'), '15:15:00');
             setVal('opt-oi-limit-buffer', cfg.oi_limit_buffer_pct, 5.0);
             setVal('opt-oi-max-order-retries', (cfg.oi_max_order_retries >= 1 && cfg.oi_max_order_retries <= 10) ? cfg.oi_max_order_retries : 10, 10);
-            setVal('opt-oi-spot-sl-pts', cfg.oi_spot_sl_points, 25);
+            setVal('opt-oi-spot-sl-pts', cfg.oi_spot_sl_points, 30);
+            setVal('opt-oi-max-loss-per-trade', cfg.oi_max_loss_per_trade, 1000);
             setVal('opt-oi-gann-target', cfg.oi_gann_target_level, 2);
             setVal('opt-oi-gann-partial', cfg.oi_gann_partial_pct, 50);
             setVal('opt-oi-sl-pct', cfg.oi_sl_pct, 30);
@@ -25005,12 +25006,19 @@
 
                 const es = data.engine_state || {};
                 const boxEl = document.getElementById('oi-opt-box');
-                if (boxEl) boxEl.textContent = es.initialized ? `${es.lower_strike} – ${es.upper_strike}` : 'Waiting 09:15';
+                if (boxEl) {
+                    const dirTag = es.market_direction ? ` (${es.market_direction})` : '';
+                    boxEl.textContent = es.initialized ? `${es.lower_strike} – ${es.upper_strike}${dirTag}` : 'Waiting 09:15';
+                }
                 const setupEl = document.getElementById('oi-opt-setup-state');
                 if (setupEl) {
                     const parts = [];
-                    if (es.support_state === 'RETRACING') parts.push(`Support (${es.support_candles}/20)`);
-                    if (es.resistance_state === 'RETESTING') parts.push(`Resist (${es.resistance_candles}/5)`);
+                    if (es.call_retrace_state && es.call_retrace_state !== 'IDLE') parts.push(`CE ${es.call_retrace_state} (${es.call_retrace_count || 0}/3)`);
+                    if (es.put_retrace_state && es.put_retrace_state !== 'IDLE') parts.push(`PE ${es.put_retrace_state} (${es.put_retrace_count || 0}/3)`);
+                    if (Array.isArray(data.three_strike_oi_bars) && data.three_strike_oi_bars.length) {
+                        const fmtL = v => `${v >= 0 ? '+' : ''}${(v / 100000).toFixed(1)}L`;
+                        parts.push(`3S OI: [${data.three_strike_oi_bars.map(b => fmtL(b.change_in_difference || 0)).join(', ')}]`);
+                    }
                     setupEl.textContent = parts.length ? parts.join(' | ') : (es.cooldown_remaining > 0 ? `Cooldown (${es.cooldown_remaining}m)` : 'IDLE');
                 }
 
@@ -25182,7 +25190,8 @@
             cfg.oi_auto_square_off_time = normalizeTimeString(document.getElementById('opt-oi-auto-square')?.value, '15:15:00');
             cfg.oi_limit_buffer_pct = parseNumVal(document.getElementById('opt-oi-limit-buffer'), 5.0);
             cfg.oi_max_order_retries = Math.min(10, Math.max(1, parseIntVal(document.getElementById('opt-oi-max-order-retries'), 10)));
-            cfg.oi_spot_sl_points = parseNumVal(document.getElementById('opt-oi-spot-sl-pts'), 25);
+            cfg.oi_spot_sl_points = parseNumVal(document.getElementById('opt-oi-spot-sl-pts'), 30);
+            cfg.oi_max_loss_per_trade = parseNumVal(document.getElementById('opt-oi-max-loss-per-trade'), 1000);
             cfg.oi_gann_target_level = parseIntVal(document.getElementById('opt-oi-gann-target'), 2);
             cfg.oi_gann_partial_pct = parseNumVal(document.getElementById('opt-oi-gann-partial'), 50);
             cfg.oi_sl_pct = parseNumVal(document.getElementById('opt-oi-sl-pct'), 30);
@@ -29217,14 +29226,21 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                 </div>
 
                                 <div class="kite-section-card">
-                                    <div class="kite-section-title"><span>Risk, ±25-pt Spot SL &amp; Gann
+                                    <div class="kite-section-title"><span>Risk, ±30-pt Spot SL, ₹1,000 Max Loss &amp; Gann
                                             Trailing</span></div>
                                     <div class="kite-form-row">
                                         <div class="row-text"><span class="row-label">Initial Spot SL (±
                                                 Points)</span><span class="row-subtext">Index points from entry
                                                 spot</span></div>
                                         <input type="number" id="opt-oi-spot-sl-pts" class="kite-input"
-                                            style="width:90px;" min="5" step="5" value="25">
+                                            style="width:90px;" min="5" step="5" value="30">
+                                    </div>
+                                    <div class="kite-form-row">
+                                        <div class="row-text"><span class="row-label">Max Loss Per Trade
+                                                (₹)</span><span class="row-subtext">Option SL calculated from max loss
+                                                (default ₹1,000)</span></div>
+                                        <input type="number" id="opt-oi-max-loss-per-trade" class="kite-input"
+                                            style="width:90px;" min="100" step="100" value="1000">
                                     </div>
                                     <div class="kite-form-row">
                                         <div class="row-text"><span class="row-label">Gann Target Level</span><span
