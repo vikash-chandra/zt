@@ -596,13 +596,20 @@ func (tb *TradingBot) handleOIBuyManagerAction(
 				}
 			}
 		}
+		var loSt, hiSt float64
+		if eng != nil {
+			s := eng.GetStateSnapshot()
+			loSt, hiSt = s.LowerStrike, s.UpperStrike
+		}
 		tb.recordOIAuditEvent(strategy.OIBreakoutAuditEvent{
-			EventTime: nowIST,
-			Symbol:    spec.Name,
-			SetupName: pos.SetupName,
-			Decision:  "TRAIL_GANN",
-			SpotPrice: spotLTP,
-			Reason:    reason,
+			EventTime:   nowIST,
+			Symbol:      spec.Name,
+			SetupName:   pos.SetupName,
+			Decision:    "TRAIL_GANN",
+			SpotPrice:   spotLTP,
+			LowerStrike: loSt,
+			UpperStrike: hiSt,
+			Reason:      reason,
 		})
 	case "PARTIAL_BOOK_GANN":
 		if exitQty > 0 {
@@ -663,13 +670,20 @@ func (tb *TradingBot) handleOIBuyManagerAction(
 						tb.logger.Error("[OI_BREAKOUT] Failed to close trade in DB", map[string]interface{}{"error": cErr.Error()})
 					}
 				}
+				var loSt, hiSt float64
+				if eng != nil {
+					s := eng.GetStateSnapshot()
+					loSt, hiSt = s.LowerStrike, s.UpperStrike
+				}
 				tb.recordOIAuditEvent(strategy.OIBreakoutAuditEvent{
-					EventTime: nowIST,
-					Symbol:    spec.Name,
-					SetupName: pos.SetupName,
-					Decision:  "TRADE_EXITED",
-					SpotPrice: spotLTP,
-					Reason:    fmt.Sprintf("Exited %s @ ₹%.2f | PnL ₹%.2f | Action=%s (%s)", pos.OptionSymbol, fillPx, pnl, act, reason),
+					EventTime:   nowIST,
+					Symbol:      spec.Name,
+					SetupName:   pos.SetupName,
+					Decision:    "TRADE_EXITED",
+					SpotPrice:   spotLTP,
+					LowerStrike: loSt,
+					UpperStrike: hiSt,
+					Reason:      fmt.Sprintf("Exited %s @ ₹%.2f | PnL ₹%.2f | Action=%s (%s)", pos.OptionSymbol, fillPx, pnl, act, reason),
 				})
 				tb.logger.Info("[OI_BREAKOUT] Exited Option Position", map[string]interface{}{
 					"index":  spec.Name,

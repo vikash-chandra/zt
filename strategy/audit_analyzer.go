@@ -5970,8 +5970,10 @@ func (a *AuditAnalyzer) replayOptionsOIBreakout(ctx context.Context, symbol, dat
 
 		if liveEv, hasLive := liveLogsByMin[timeHM]; hasLive {
 			diag.Status = liveEv.Decision
-			diag.Verdict = fmt.Sprintf("[%s] %s", liveEv.SetupName, liveEv.Reason)
+			diag.Verdict = fmt.Sprintf("[%s | Box %.0f-%.0f] %s", liveEv.SetupName, liveEv.LowerStrike, liveEv.UpperStrike, liveEv.Reason)
 			diag.Details["box"] = fmt.Sprintf("%.0f-%.0f", liveEv.LowerStrike, liveEv.UpperStrike)
+			diag.Details["lower_strike"] = liveEv.LowerStrike
+			diag.Details["upper_strike"] = liveEv.UpperStrike
 			diag.Details["oi_sum"] = liveEv.OISumOrSpike
 			diag.Details["oi_threshold"] = liveEv.OIThreshold
 			if liveEv.Decision == "SIGNAL_TAKEN" || liveEv.Decision == "TRADE_EXECUTED" {
@@ -5986,8 +5988,10 @@ func (a *AuditAnalyzer) replayOptionsOIBreakout(ctx context.Context, symbol, dat
 		if evs := auditByMin[timeHM]; len(evs) > 0 {
 			lastEv := evs[len(evs)-1]
 			diag.Status = lastEv.Decision
-			diag.Verdict = fmt.Sprintf("[%s] %s", lastEv.SetupName, lastEv.Reason)
+			diag.Verdict = fmt.Sprintf("[%s | Box %.0f-%.0f] %s", lastEv.SetupName, lastEv.LowerStrike, lastEv.UpperStrike, lastEv.Reason)
 			diag.Details["box"] = fmt.Sprintf("%.0f-%.0f", lastEv.LowerStrike, lastEv.UpperStrike)
+			diag.Details["lower_strike"] = lastEv.LowerStrike
+			diag.Details["upper_strike"] = lastEv.UpperStrike
 			diag.Details["oi_sum"] = lastEv.OISumOrSpike
 			diag.Details["oi_threshold"] = lastEv.OIThreshold
 			if lastEv.Decision == "SIGNAL_TAKEN" {

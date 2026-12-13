@@ -157,9 +157,10 @@ type OIBreakoutEngine struct {
 	putBelowArmed   bool
 	putR1Active     bool
 	putR1Candles    int
-	putR2Active     bool
-	putR2MinLow     float64
-	putRetraceCount int
+	putR2Active        bool
+	putR2MinLow        float64
+	putRetraceCount    int
+	prevRetraceSummary string
 
 	inPosition        bool
 	cooldownRemaining int
@@ -322,6 +323,7 @@ func (e *OIBreakoutEngine) resetRetracementsLocked() {
 	e.putR2Active = false
 	e.putR2MinLow = 0
 	e.putRetraceCount = 0
+	e.prevRetraceSummary = ""
 }
 
 // Seed1mCandles pre-loads up to 420 historical 1m candles (e.g. previous trading day's close)
@@ -592,14 +594,18 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 			guardKey = "COOLDOWN"
 			guardReason = fmt.Sprintf("Skipped: re-entry cooldown active (%d candles remaining)", e.cooldownRemaining)
 		}
-		if e.lastGuardKey != guardKey {
+		levelBreak := e.initialized && (candle.Close > e.upperStrike || candle.Close < e.lowerStrike)
+		if e.lastGuardKey != guardKey || levelBreak {
 			e.lastGuardKey = guardKey
 			e.emitAuditLocked(OIBreakoutAuditEvent{
-				EventTime: closeTime,
-				SetupName: "SYSTEM",
-				Decision:  "SKIPPED_GUARD",
-				SpotPrice: candle.Close,
-				Reason:    guardReason,
+				EventTime:    closeTime,
+				SetupName:    "SYSTEM",
+				Decision:     "SKIPPED_GUARD",
+				SpotPrice:    candle.Close,
+				LowerStrike:  e.lowerStrike,
+				UpperStrike:  e.upperStrike,
+				TargetStrike: e.upperStrike,
+				Reason:       fmt.Sprintf("%s [Box %.0f-%.0f | Dir=%s]", guardReason, e.lowerStrike, e.upperStrike, e.marketDirection),
 			})
 		}
 		return nil
@@ -639,6 +645,9 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 			sig.SetupName = sig.SetupName + "_INV"
 			auditReason = "[INV -> " + sig.OptionType + "] " + auditReason
 		}
+		if e.prevRetraceSummary != "" {
+			auditReason = fmt.Sprintf("%s | Prev Retrace: %s", auditReason, e.prevRetraceSummary)
+		}
 		e.pendingSignal = sig
 		e.emitAuditLocked(OIBreakoutAuditEvent{
 			EventTime:     closeTime,
@@ -652,6 +661,7 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 			OILatestDelta: sig.OILatestDelta,
 			Reason:        auditReason,
 		})
+		e.prevRetraceSummary = fmt.Sprintf("%s triggered@%s (Spot=%.2f, Box=%.0f-%.0f)", sig.SetupName, closeTime.Format("15:04"), candle.Close, e.lowerStrike, e.upperStrike)
 		e.resetRetracementsLocked()
 		return sig
 	}
@@ -907,14 +917,21 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 		e.callR1Candles = 0
 		e.callR1MinLow = candle.Low
 		e.supportState = "RETRACING"
+		prevInfo := ""
+		if e.prevRetraceSummary != "" {
+			prevInfo = " | Prev Retrace: " + e.prevRetraceSummary
+		}
 		e.emitAuditLocked(OIBreakoutAuditEvent{
 			EventTime:    closeTime,
 			SetupName:    "CE_RETRACE_1",
 			Decision:     "STATE_TRANSITION",
 			SpotPrice:    candle.Close,
+			LowerStrike:  e.lowerStrike,
+			UpperStrike:  e.upperStrike,
 			TargetStrike: e.upperStrike,
-			Reason:       fmt.Sprintf("CE Retrace Rule 1 armed (#%d/3): High %.2f touched %.0f & closed <= %.0f", e.callRetraceCount, candle.High, e.upperStrike, e.upperStrike),
+			Reason:       fmt.Sprintf("CE Retrace Rule 1 armed (#%d/3): High %.2f touched %.0f & closed <= %.0f [Box %.0f-%.0f]%s", e.callRetraceCount, candle.High, e.upperStrike, e.upperStrike, e.lowerStrike, e.upperStrike, prevInfo),
 		})
+		e.prevRetraceSummary = fmt.Sprintf("CE_RETRACE_1 #%d armed@%s (Low=%.2f, Box=%.0f-%.0f)", e.callRetraceCount, closeTime.Format("15:04"), candle.Low, e.lowerStrike, e.upperStrike)
 	}
 
 	// Call Retracement Rule 2 (close above upperStrike <= 50 pts, pullback to upperStrike + 5 buffer, Green close above)
@@ -967,14 +984,21 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 		e.callR2Active = true
 		e.callR2MaxHigh = candle.High
 		e.resistanceState = "RETESTING"
+		prevInfo := ""
+		if e.prevRetraceSummary != "" {
+			prevInfo = " | Prev Retrace: " + e.prevRetraceSummary
+		}
 		e.emitAuditLocked(OIBreakoutAuditEvent{
 			EventTime:    closeTime,
 			SetupName:    "CE_RETRACE_2",
 			Decision:     "STATE_TRANSITION",
 			SpotPrice:    candle.Close,
+			LowerStrike:  e.lowerStrike,
+			UpperStrike:  e.upperStrike,
 			TargetStrike: e.upperStrike,
-			Reason:       fmt.Sprintf("CE Retrace Rule 2 armed (#%d/3): Spot %.2f closed above %.0f (<= +50 pts); awaiting 5pt buffer retest", e.callRetraceCount, candle.Close, e.upperStrike),
+			Reason:       fmt.Sprintf("CE Retrace Rule 2 armed (#%d/3): Spot %.2f closed above %.0f (<= +50 pts) [Box %.0f-%.0f]; retracement mandatory (awaiting <= %.0f retest)%s", e.callRetraceCount, candle.Close, e.upperStrike, e.lowerStrike, e.upperStrike, e.upperStrike+5.0, prevInfo),
 		})
+		e.prevRetraceSummary = fmt.Sprintf("CE_RETRACE_2 #%d armed@%s (Close=%.2f, Box=%.0f-%.0f)", e.callRetraceCount, closeTime.Format("15:04"), candle.Close, e.lowerStrike, e.upperStrike)
 	}
 
 	return nil

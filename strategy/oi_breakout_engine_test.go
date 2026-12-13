@@ -246,6 +246,11 @@ func TestOIBreakoutEngine_CallRulesAndLimits(t *testing.T) {
 				t.Fatalf("expected audit decision %s, got %+v", want, decisions)
 			}
 		}
+		for _, ev := range events {
+			if ev.LowerStrike == 0 || ev.UpperStrike == 0 {
+				t.Fatalf("expected LowerStrike/UpperStrike populated on every audit event, got %+v", ev)
+			}
+		}
 	})
 
 	// 17. InvertOptionType (Put setup -> CE, Call setup -> PE)
