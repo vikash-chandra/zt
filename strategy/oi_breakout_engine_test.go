@@ -123,16 +123,18 @@ func TestOIBreakoutEngine_PutRules(t *testing.T) {
 		}
 	})
 
-	// 9. Put Retracement Rule 2 (stays <= 50 pts below, retests within 5-pt buffer, Red close below)
+	// 9. Put Retracement Rule 2 (stays <= 50 pts below, Green bounce into 5-pt buffer, Red close below)
 	t.Run("Put Retracement Rule 2 (5pt buffer)", func(t *testing.T) {
 		eng := NewOIBreakoutEngine(DefaultOIBreakoutConfig("NIFTY 50"))
 		oiFail := &mockOIProvider{pass: false, reason: "oi not ready"}
 		eng.On1mCandleClose(&data.Candle{Time: day.Add(6 * time.Minute), Open: 25820, High: 25825, Low: 25805, Close: 25810}, oiFail)
 		eng.On1mCandleClose(&data.Candle{Time: day.Add(7 * time.Minute), Open: 25805, High: 25806, Low: 25770, Close: 25775}, oiFail)
-		// Comes back to 25796 (within 5 pts of 25800) and closes Red below 25800
-		sig := eng.On1mCandleClose(&data.Candle{Time: day.Add(8 * time.Minute), Open: 25794, High: 25796, Low: 25780, Close: 25782}, oiPass)
-		if sig == nil || sig.OptionType != "PE" || sig.SetupName != "PE_RETRACE_2" {
-			t.Fatalf("expected PE_RETRACE_2, got %+v", sig)
+		// Green bounce candle reaches 25796 (within 5 pts of 25800)
+		eng.On1mCandleClose(&data.Candle{Time: day.Add(8 * time.Minute), Open: 25775, High: 25796, Low: 25774, Close: 25794}, oiFail)
+		// Red close below 25800 triggers PE_RETRACE_1
+		sig := eng.On1mCandleClose(&data.Candle{Time: day.Add(9 * time.Minute), Open: 25794, High: 25796, Low: 25780, Close: 25782}, oiPass)
+		if sig == nil || sig.OptionType != "PE" || sig.SetupName != "PE_RETRACE_1" {
+			t.Fatalf("expected PE_RETRACE_1 after bounce, got %+v", sig)
 		}
 	})
 }
@@ -169,16 +171,22 @@ func TestOIBreakoutEngine_CallRulesAndLimits(t *testing.T) {
 		}
 	})
 
-	// 12. Call Retracement Rule 2 (close above 25900 <= 50 pts, retest <= 25905, Green close above)
+	// 12. Call Retracement Rule 2 (close above 25900 <= 50 pts, Red pullback to <= 25905, Green close above)
 	t.Run("Call Retracement Rule 2 (5pt buffer)", func(t *testing.T) {
 		eng := NewOIBreakoutEngine(DefaultOIBreakoutConfig("NIFTY 50"))
 		eng.On1mCandleClose(&data.Candle{Time: day.Add(6 * time.Minute), Open: 25880, High: 25890, Low: 25875, Close: 25885}, oiPass)
-		// Close above 25900 (25915 <= 25950) -> arms Rule 2
+		// Close above 25900 (25915 <= 25950) -> arms breakout awaiting pullback
 		eng.On1mCandleClose(&data.Candle{Time: day.Add(7 * time.Minute), Open: 25895, High: 25920, Low: 25892, Close: 25915}, oiPass)
-		// Pullback to 25904 (<= 25905) and Green close above 25900
-		sig := eng.On1mCandleClose(&data.Candle{Time: day.Add(8 * time.Minute), Open: 25906, High: 25922, Low: 25904, Close: 25918}, oiPass)
-		if sig == nil || sig.OptionType != "CE" || sig.SetupName != "CE_RETRACE_2" {
-			t.Fatalf("expected CE_RETRACE_2, got %+v", sig)
+		// Continuation Green candle without pullback must NOT trigger prematurely
+		if sigPrem := eng.On1mCandleClose(&data.Candle{Time: day.Add(8 * time.Minute), Open: 25915, High: 25925, Low: 25902, Close: 25922}, oiPass); sigPrem != nil {
+			t.Fatalf("expected continuation candle without pullback to NOT trigger, got %+v", sigPrem)
+		}
+		// Red pullback candle touching 25904 (<= 25905)
+		eng.On1mCandleClose(&data.Candle{Time: day.Add(9 * time.Minute), Open: 25922, High: 25922, Low: 25904, Close: 25906}, oiPass)
+		// Green reclaim close above 25900
+		sig := eng.On1mCandleClose(&data.Candle{Time: day.Add(10 * time.Minute), Open: 25906, High: 25922, Low: 25904, Close: 25918}, oiPass)
+		if sig == nil || sig.OptionType != "CE" || sig.SetupName != "CE_RETRACE_1" {
+			t.Fatalf("expected CE_RETRACE_1 after N pullback, got %+v", sig)
 		}
 	})
 
@@ -208,18 +216,24 @@ func TestOIBreakoutEngine_CallRulesAndLimits(t *testing.T) {
 	// 15. Max 3 retracements cap
 	t.Run("Max 3 Retracements Cap", func(t *testing.T) {
 		eng := NewOIBreakoutEngine(DefaultOIBreakoutConfig("NIFTY 50"))
-		eng.On1mCandleClose(&data.Candle{Time: day.Add(6 * time.Minute), Open: 25880, High: 25890, Low: 25875, Close: 25885}, oiPass)
+		oiFail := &mockOIProvider{pass: false, reason: "oi not met"}
+		eng.On1mCandleClose(&data.Candle{Time: day.Add(6 * time.Minute), Open: 25880, High: 25890, Low: 25875, Close: 25885}, oiFail)
 		tMin := 7
-		for r := 0; r < 4; r++ {
-			eng.On1mCandleClose(&data.Candle{Time: day.Add(time.Duration(tMin) * time.Minute), Open: 25880, High: 25901, Low: 25875, Close: 25890}, oiPass)
+		for r := 0; r < 3; r++ {
+			// Pullback touch at 25900 then Green reclaim above 25900 (OI fails so count increments up to 3)
+			eng.On1mCandleClose(&data.Candle{Time: day.Add(time.Duration(tMin) * time.Minute), Open: 25880, High: 25901, Low: 25875, Close: 25890}, oiFail)
 			tMin++
-			for i := 0; i < 10; i++ {
-				eng.On1mCandleClose(&data.Candle{Time: day.Add(time.Duration(tMin) * time.Minute), Open: 25880, High: 25890, Low: 25875, Close: 25882}, oiPass)
-				tMin++
-			}
+			eng.On1mCandleClose(&data.Candle{Time: day.Add(time.Duration(tMin) * time.Minute), Open: 25890, High: 25915, Low: 25888, Close: 25910}, oiFail)
+			tMin++
 		}
 		if snap := eng.GetStateSnapshot(); snap.CallRetraceCount != 3 {
 			t.Fatalf("expected CallRetraceCount capped at 3, got %d", snap.CallRetraceCount)
+		}
+		// 4th retracement must NOT generate a signal even if OI passes
+		eng.On1mCandleClose(&data.Candle{Time: day.Add(time.Duration(tMin) * time.Minute), Open: 25910, High: 25912, Low: 25895, Close: 25898}, oiPass)
+		sig4 := eng.On1mCandleClose(&data.Candle{Time: day.Add(time.Duration(tMin+1) * time.Minute), Open: 25898, High: 25918, Low: 25896, Close: 25915}, oiPass)
+		if sig4 != nil {
+			t.Fatalf("expected 4th retracement blocked by max 3 cap, got %+v", sig4)
 		}
 	})
 
@@ -270,6 +284,52 @@ func TestOIBreakoutEngine_CallRulesAndLimits(t *testing.T) {
 		sigCEInv := eng2.On1mCandleClose(&data.Candle{Time: day.Add(8 * time.Minute), Open: 25890, High: 25915, Low: 25888, Close: 25910}, oiPass)
 		if sigCEInv == nil || sigCEInv.OptionType != "PE" || sigCEInv.SetupName != "CE_RETRACE_1_INV" {
 			t.Fatalf("expected CE_RETRACE_1_INV -> PE, got %+v", sigCEInv)
+		}
+	})
+
+	// 18. Exact 2026-12-11 N-Formation Sequence (09:31 breakout, 09:32 ignored, 09:40 #1, 09:43 Red ignored, 09:44 #2, 09:53 #3)
+	t.Run("2026-12-11 Exact N-Formation 1-2-3 Sequence", func(t *testing.T) {
+		eng := NewOIBreakoutEngine(DefaultOIBreakoutConfig("NIFTY 50"))
+		oiFail := &mockOIProvider{pass: false, reason: "oi not met"}
+		c := func(hh, mm int, o, h, l, cl float64) *data.Candle {
+			return &data.Candle{Time: time.Date(2026, 12, 11, hh, mm, 0, 0, data.ISTLocation), Open: o, High: h, Low: l, Close: cl}
+		}
+
+		// Box 25600-25700
+		eng.On1mCandleClose(c(9, 25, 25625.85, 25649.70, 25617.75, 25645.85), oiPass)
+		// 09:31 breakout above 25700
+		if sig := eng.On1mCandleClose(c(9, 31, 25695.95, 25714.40, 25693.90, 25708.55), oiPass); sig != nil {
+			t.Fatalf("09:31 initial breakout must not trigger, got %+v", sig)
+		}
+		// 09:32 continuation Green candle must NOT trigger prematurely
+		if sig := eng.On1mCandleClose(c(9, 32, 25707.75, 25724.75, 25701.80, 25716.15), oiPass); sig != nil {
+			t.Fatalf("09:32 continuation candle must not trigger without pullback, got %+v", sig)
+		}
+		// 09:34-09:39 dip below 25700
+		eng.On1mCandleClose(c(9, 34, 25717.65, 25719.05, 25691.75, 25692.15), oiFail)
+		eng.On1mCandleClose(c(9, 39, 25689.45, 25700.95, 25689.25, 25697.70), oiFail)
+		// 09:40 (close 09:41) -> Retracement #1! (If OI fails, advances to #2)
+		if sig := eng.On1mCandleClose(c(9, 40, 25697.55, 25719.30, 25696.05, 25719.30), oiFail); sig != nil {
+			t.Fatalf("expected nil when OI fails at #1")
+		}
+		if snap := eng.GetStateSnapshot(); snap.CallRetraceCount != 1 {
+			t.Fatalf("expected CallRetraceCount=1 at 09:40, got %d", snap.CallRetraceCount)
+		}
+		// 09:43 Red candle touching 25702.75 (<= 25705) -> ignored for entry, arms #2 pullback
+		if sig := eng.On1mCandleClose(c(9, 43, 25727.00, 25727.40, 25702.75, 25704.20), oiPass); sig != nil {
+			t.Fatalf("09:43 Red candle must be ignored, got %+v", sig)
+		}
+		// 09:44 Green candle -> Retracement #2! (If OI fails, advances to #3)
+		eng.On1mCandleClose(c(9, 44, 25703.75, 25718.10, 25698.75, 25711.85), oiFail)
+		if snap := eng.GetStateSnapshot(); snap.CallRetraceCount != 2 {
+			t.Fatalf("expected CallRetraceCount=2 at 09:44, got %d", snap.CallRetraceCount)
+		}
+		// 09:51-09:52 Red pullback -> 09:53 Green -> Retracement #3!
+		eng.On1mCandleClose(c(9, 51, 25730.40, 25730.40, 25704.35, 25706.85), oiFail)
+		eng.On1mCandleClose(c(9, 52, 25706.25, 25708.95, 25699.40, 25702.20), oiFail)
+		sig3 := eng.On1mCandleClose(c(9, 53, 25701.95, 25720.75, 25701.75, 25715.55), oiPass)
+		if sig3 == nil || sig3.SetupName != "CE_RETRACE_3" || sig3.OptionType != "CE" {
+			t.Fatalf("expected CE_RETRACE_3 at 09:53, got %+v", sig3)
 		}
 	})
 }

@@ -145,20 +145,22 @@ type OIBreakoutEngine struct {
 	resistanceCandles int
 	resistanceTouched bool
 
-	// Call Retracement (Mandatory: Rule 1 touch+pullback<=50+10c reclaim; Rule 2 close above<=50+5pt retest)
+	// Call Retracement (N-Formation: pullback leg required before Green close > upperStrike, max 3)
 	callR1Active     bool
 	callR1Candles    int
 	callR1MinLow     float64
 	callR2Active     bool
 	callR2MaxHigh    float64
+	callPullbackSeen bool
 	callRetraceCount int
 
-	// Put Retracement (Optional: Direct Red breakdown OR Rule 1 / Rule 2)
-	putBelowArmed   bool
-	putR1Active     bool
-	putR1Candles    int
+	// Put Retracement (+ve N-Formation: direct Red breakdown OR bounce leg + Red close < lowerStrike, max 3)
+	putBelowArmed      bool
+	putR1Active        bool
+	putR1Candles       int
 	putR2Active        bool
 	putR2MinLow        float64
+	putBounceSeen      bool
 	putRetraceCount    int
 	prevRetraceSummary string
 
@@ -315,6 +317,7 @@ func (e *OIBreakoutEngine) resetRetracementsLocked() {
 	e.callR1MinLow = 0
 	e.callR2Active = false
 	e.callR2MaxHigh = 0
+	e.callPullbackSeen = false
 	e.callRetraceCount = 0
 
 	e.putBelowArmed = false
@@ -322,6 +325,7 @@ func (e *OIBreakoutEngine) resetRetracementsLocked() {
 	e.putR1Candles = 0
 	e.putR2Active = false
 	e.putR2MinLow = 0
+	e.putBounceSeen = false
 	e.putRetraceCount = 0
 	e.prevRetraceSummary = ""
 }
@@ -677,9 +681,9 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 		return oiProvider.EvaluateOIFilter(e.cfg.Symbol, strike, closeTime, dir, e.cfg.OIThreshold, e.cfg.OILookbackCount, e.cfg.OISpikeBars)
 	}
 
-	// --- PUT SIDE (BEARISH -> PE) ---
+	// --- PUT SIDE (BEARISH -> PE, +ve N-Formation; Direct Red breakdown not mandatory to retrace) ---
 	crossedBelowLower := candle.Close < e.lowerStrike && (prevClose == 0 || prevClose >= e.lowerStrike || candle.Open >= e.lowerStrike)
-	if !e.putR1Active && crossedBelowLower && isRed {
+	if !e.putBelowArmed && !e.putR1Active && !e.putR2Active && crossedBelowLower && isRed {
 		ok, reason, sum3, latest := evaluateOI("BEARISH", e.lowerStrike)
 		if ok {
 			return triggerSignal(&OIBreakoutSignal{
@@ -709,7 +713,7 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 			OILatestDelta: latest,
 			Reason:        fmt.Sprintf("PE Red Breakdown (Spot %.2f < %.0f) rejected by 3-Strike OI: %s", candle.Close, e.lowerStrike, reason),
 		})
-	} else if crossedBelowLower && !isRed {
+	} else if !e.putBelowArmed && crossedBelowLower && !isRed {
 		e.emitAuditLocked(OIBreakoutAuditEvent{
 			EventTime:    closeTime,
 			SetupName:    "PE_BREAKDOWN",
@@ -722,72 +726,162 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 		})
 	}
 
-	// Put Retracement Rule 1 (touch lowerStrike -> close below within 10 candles, Red, max 3 retracements)
-	if e.putR1Active {
-		e.putR1Candles++
-		if candle.Close < e.lowerStrike && isRed {
-			ok, reason, sum3, latest := evaluateOI("BEARISH", e.lowerStrike)
-			if ok {
-				return triggerSignal(&OIBreakoutSignal{
-					Symbol:           e.cfg.Symbol,
-					Direction:        "BEARISH",
-					OptionType:       "PE",
-					SetupName:        "PE_RETRACE_1",
-					TargetStrike:     e.lowerStrike,
-					LowerStrike:      e.lowerStrike,
-					UpperStrike:      e.upperStrike,
-					SignalCandleTime: closeTime,
-					SpotClose:        candle.Close,
-					OIReason:         reason,
-					OISumOrSpike:     sum3,
-					OILatestDelta:    latest,
-				}, fmt.Sprintf("PE Retrace Rule 1 (#%d, %d/10c): Spot %.2f < %.0f & Bearish OI (%s)", e.putRetraceCount, e.putR1Candles, candle.Close, e.lowerStrike, reason))
-			}
-			e.emitAuditLocked(OIBreakoutAuditEvent{
-				EventTime:     closeTime,
-				SetupName:     "PE_RETRACE_1",
-				Decision:      "SKIPPED_OI_FILTER",
-				SpotPrice:     candle.Close,
-				LowerStrike:   e.lowerStrike,
-				UpperStrike:   e.upperStrike,
-				TargetStrike:  e.lowerStrike,
-				OISumOrSpike:  sum3,
-				OILatestDelta: latest,
-				Reason:        fmt.Sprintf("PE Retrace Rule 1 (#%d) rejected by 3-Strike OI: %s", e.putRetraceCount, reason),
-			})
-		} else if e.putR1Candles >= 10 {
-			e.putR1Active = false
-			e.emitAuditLocked(OIBreakoutAuditEvent{
-				EventTime:    closeTime,
-				SetupName:    "PE_RETRACE_1",
-				Decision:     "STATE_TRANSITION",
-				SpotPrice:    candle.Close,
-				TargetStrike: e.lowerStrike,
-				Reason:       "PE Retrace Rule 1 expired after 10 candles without Red close below lower strike",
-			})
+	// Put +ve N-Formation Retracement (#1..#3)
+	if (e.putBelowArmed || e.putR1Active || e.putR2Active) && e.putRetraceCount < 3 {
+		if candle.Low < e.putR2MinLow || e.putR2MinLow == 0 {
+			e.putR2MinLow = candle.Low
 		}
-	} else if e.putBelowArmed && candle.High >= e.lowerStrike {
-		if e.putRetraceCount < 3 {
-			e.putRetraceCount++
-			e.putR1Active = true
-			e.putR1Candles = 0
+		if e.lowerStrike-e.putR2MinLow > 50.0 {
+			e.putBelowArmed = false
+			e.putR1Active = false
+			e.putR2Active = false
+			e.putBounceSeen = false
 			e.emitAuditLocked(OIBreakoutAuditEvent{
 				EventTime:    closeTime,
-				SetupName:    "PE_RETRACE_1",
+				SetupName:    "PE_RETRACE",
 				Decision:     "STATE_TRANSITION",
 				SpotPrice:    candle.Close,
 				TargetStrike: e.lowerStrike,
-				Reason:       fmt.Sprintf("PE Retrace Rule 1 armed (#%d/3): High %.2f touched %.0f", e.putRetraceCount, candle.High, e.lowerStrike),
+				Reason:       fmt.Sprintf("PE N-Retrace aborted: excursion %.2f pts > 50 pts below %.0f", e.lowerStrike-e.putR2MinLow, e.lowerStrike),
 			})
-			if candle.Close < e.lowerStrike && isRed {
-				ok, reason, sum3, latest := evaluateOI("BEARISH", e.lowerStrike)
+		} else {
+			if !e.putBounceSeen {
+				if candle.Close >= e.lowerStrike || candle.High >= e.lowerStrike || (isGreen && candle.High >= e.lowerStrike-5.0) {
+					e.putBounceSeen = true
+					e.putR1Active = true
+					e.putR1Candles = 0
+					e.emitAuditLocked(OIBreakoutAuditEvent{
+						EventTime:    closeTime,
+						SetupName:    fmt.Sprintf("PE_RETRACE_%d", e.putRetraceCount+1),
+						Decision:     "STATE_TRANSITION",
+						SpotPrice:    candle.Close,
+						TargetStrike: e.lowerStrike,
+						Reason:       fmt.Sprintf("PE Bounce Leg armed (#%d/3): High %.2f reached %.0f zone (Close=%.2f)", e.putRetraceCount+1, candle.High, e.lowerStrike-5.0, candle.Close),
+					})
+				}
+			} else {
+				e.putR1Candles++
+				if candle.Close < e.lowerStrike && isRed {
+					e.putRetraceCount++
+					setupName := fmt.Sprintf("PE_RETRACE_%d", e.putRetraceCount)
+					ok, reason, sum3, latest := evaluateOI("BEARISH", e.lowerStrike)
+					if ok {
+						return triggerSignal(&OIBreakoutSignal{
+							Symbol:           e.cfg.Symbol,
+							Direction:        "BEARISH",
+							OptionType:       "PE",
+							SetupName:        setupName,
+							TargetStrike:     e.lowerStrike,
+							LowerStrike:      e.lowerStrike,
+							UpperStrike:      e.upperStrike,
+							SignalCandleTime: closeTime,
+							SpotClose:        candle.Close,
+							OIReason:         reason,
+							OISumOrSpike:     sum3,
+							OILatestDelta:    latest,
+						}, fmt.Sprintf("PE N-Retrace #%d (%d/10c): Red close %.2f < %.0f & Bearish 3-Strike OI (%s)", e.putRetraceCount, e.putR1Candles, candle.Close, e.lowerStrike, reason))
+					}
+					e.emitAuditLocked(OIBreakoutAuditEvent{
+						EventTime:     closeTime,
+						SetupName:     setupName,
+						Decision:      "SKIPPED_OI_FILTER",
+						SpotPrice:     candle.Close,
+						TargetStrike:  e.lowerStrike,
+						OISumOrSpike:  sum3,
+						OILatestDelta: latest,
+						Reason:        fmt.Sprintf("PE N-Retrace #%d rejected by 3-Strike OI: %s", e.putRetraceCount, reason),
+					})
+					e.putBounceSeen = false
+					e.putR1Active = false
+					e.putR1Candles = 0
+				} else if candle.Close < e.lowerStrike && !isRed {
+					e.emitAuditLocked(OIBreakoutAuditEvent{
+						EventTime:    closeTime,
+						SetupName:    fmt.Sprintf("PE_RETRACE_%d", e.putRetraceCount+1),
+						Decision:     "STATE_TRANSITION",
+						SpotPrice:    candle.Close,
+						TargetStrike: e.lowerStrike,
+						Reason:       fmt.Sprintf("PE N-Retrace #%d: Green candle below %.0f ignored (O=%.2f, C=%.2f)", e.putRetraceCount+1, e.lowerStrike, candle.Open, candle.Close),
+					})
+				} else if e.putR1Candles >= 10 {
+					e.putBounceSeen = false
+					e.putR1Active = false
+					e.emitAuditLocked(OIBreakoutAuditEvent{
+						EventTime:    closeTime,
+						SetupName:    fmt.Sprintf("PE_RETRACE_%d", e.putRetraceCount+1),
+						Decision:     "STATE_TRANSITION",
+						SpotPrice:    candle.Close,
+						TargetStrike: e.lowerStrike,
+						Reason:       fmt.Sprintf("PE N-Retrace #%d expired after 10 candles without Red close below %.0f", e.putRetraceCount+1, e.lowerStrike),
+					})
+				}
+			}
+		}
+	}
+
+	if candle.Close < e.lowerStrike && !e.putBelowArmed && e.lowerStrike-candle.Low <= 50.0 {
+		e.putBelowArmed = true
+		e.putR2Active = true
+		e.putR2MinLow = candle.Low
+	}
+
+	// --- CALL SIDE (BULLISH -> CE, -ve N-Formation Retracement MANDATORY, max 3) ---
+	if (e.callR1Active || e.callR2Active) && e.callRetraceCount < 3 {
+		if candle.Low < e.callR1MinLow || e.callR1MinLow == 0 {
+			e.callR1MinLow = candle.Low
+		}
+		if candle.High > e.callR2MaxHigh {
+			e.callR2MaxHigh = candle.High
+		}
+
+		if (e.callPullbackSeen && e.upperStrike-e.callR1MinLow > 50.0) || (e.callR2MaxHigh-e.upperStrike > 50.0) {
+			e.callR1Active = false
+			e.callR2Active = false
+			e.callPullbackSeen = false
+			e.supportState = "IDLE"
+			e.resistanceState = "IDLE"
+			e.emitAuditLocked(OIBreakoutAuditEvent{
+				EventTime:    closeTime,
+				SetupName:    "CE_RETRACE",
+				Decision:     "STATE_TRANSITION",
+				SpotPrice:    candle.Close,
+				TargetStrike: e.upperStrike,
+				Reason:       fmt.Sprintf("CE N-Retrace aborted: excursion > 50 pts around %.0f (Low=%.2f, High=%.2f)", e.upperStrike, e.callR1MinLow, e.callR2MaxHigh),
+			})
+		} else if !e.callPullbackSeen {
+			// Require a genuine pullback leg: dip/close <= upperStrike OR Red candle touching upperStrike+5 buffer
+			if candle.Close <= e.upperStrike || candle.Low < e.upperStrike || (isRed && candle.Low <= e.upperStrike+5.0) {
+				e.callPullbackSeen = true
+				e.callR1Candles = 0
+				e.callR1MinLow = candle.Low
+				e.supportState = "RETRACING"
+				prevInfo := ""
+				if e.prevRetraceSummary != "" {
+					prevInfo = " | Prev Retrace: " + e.prevRetraceSummary
+				}
+				e.emitAuditLocked(OIBreakoutAuditEvent{
+					EventTime:    closeTime,
+					SetupName:    fmt.Sprintf("CE_RETRACE_%d", e.callRetraceCount+1),
+					Decision:     "STATE_TRANSITION",
+					SpotPrice:    candle.Close,
+					TargetStrike: e.upperStrike,
+					Reason:       fmt.Sprintf("CE Pullback Leg armed (#%d/3): Low %.2f touched %.0f zone (Close=%.2f, Red=%v); awaiting Green close > %.0f%s", e.callRetraceCount+1, candle.Low, e.upperStrike+5.0, candle.Close, isRed, e.upperStrike, prevInfo),
+				})
+				e.prevRetraceSummary = fmt.Sprintf("CE_RETRACE_%d armed@%s (Low=%.2f, Box=%.0f-%.0f)", e.callRetraceCount+1, closeTime.Format("15:04"), candle.Low, e.lowerStrike, e.upperStrike)
+			}
+		} else {
+			e.callR1Candles++
+			if candle.Close > e.upperStrike && isGreen {
+				e.callRetraceCount++
+				setupName := fmt.Sprintf("CE_RETRACE_%d", e.callRetraceCount)
+				ok, reason, sum3, latest := evaluateOI("BULLISH", e.upperStrike)
 				if ok {
 					return triggerSignal(&OIBreakoutSignal{
 						Symbol:           e.cfg.Symbol,
-						Direction:        "BEARISH",
-						OptionType:       "PE",
-						SetupName:        "PE_RETRACE_1",
-						TargetStrike:     e.lowerStrike,
+						Direction:        "BULLISH",
+						OptionType:       "CE",
+						SetupName:        setupName,
+						TargetStrike:     e.upperStrike,
 						LowerStrike:      e.lowerStrike,
 						UpperStrike:      e.upperStrike,
 						SignalCandleTime: closeTime,
@@ -795,210 +889,75 @@ func (e *OIBreakoutEngine) On1mCandleClose(candle *data.Candle, oiProvider OIFil
 						OIReason:         reason,
 						OISumOrSpike:     sum3,
 						OILatestDelta:    latest,
-					}, fmt.Sprintf("PE Retrace Rule 1 same-candle (#%d): Spot %.2f < %.0f & Bearish OI (%s)", e.putRetraceCount, candle.Close, e.lowerStrike, reason))
+					}, fmt.Sprintf("CE N-Retrace #%d (%d/10c): Green close %.2f > %.0f & Bullish 3-Strike OI (%s)", e.callRetraceCount, e.callR1Candles, candle.Close, e.upperStrike, reason))
 				}
+				e.emitAuditLocked(OIBreakoutAuditEvent{
+					EventTime:     closeTime,
+					SetupName:     setupName,
+					Decision:      "SKIPPED_OI_FILTER",
+					SpotPrice:     candle.Close,
+					TargetStrike:  e.upperStrike,
+					OISumOrSpike:  sum3,
+					OILatestDelta: latest,
+					Reason:        fmt.Sprintf("CE N-Retrace #%d rejected by 3-Strike OI: %s", e.callRetraceCount, reason),
+				})
+				e.callPullbackSeen = false
+				e.callR1Candles = 0
+			} else if candle.Close > e.upperStrike && !isGreen {
+				e.emitAuditLocked(OIBreakoutAuditEvent{
+					EventTime:    closeTime,
+					SetupName:    fmt.Sprintf("CE_RETRACE_%d", e.callRetraceCount+1),
+					Decision:     "STATE_TRANSITION",
+					SpotPrice:    candle.Close,
+					TargetStrike: e.upperStrike,
+					Reason:       fmt.Sprintf("CE N-Retrace #%d: Red candle above %.0f ignored (O=%.2f, C=%.2f)", e.callRetraceCount+1, e.upperStrike, candle.Open, candle.Close),
+				})
+			} else if e.callR1Candles >= 10 {
+				e.callPullbackSeen = false
+				e.callR1Active = false
+				e.callR2Active = false
+				e.supportState = "IDLE"
+				e.resistanceState = "IDLE"
+				e.emitAuditLocked(OIBreakoutAuditEvent{
+					EventTime:    closeTime,
+					SetupName:    fmt.Sprintf("CE_RETRACE_%d", e.callRetraceCount+1),
+					Decision:     "STATE_TRANSITION",
+					SpotPrice:    candle.Close,
+					TargetStrike: e.upperStrike,
+					Reason:       fmt.Sprintf("CE N-Retrace #%d expired after 10 candles without Green close above %.0f", e.callRetraceCount+1, e.upperStrike),
+				})
 			}
 		}
-	}
-
-	// Put Retracement Rule 2 (excursion <= 50 pts below lowerStrike, retest within 5-pt buffer, Red close below)
-	if e.putR2Active {
-		if candle.Low < e.putR2MinLow {
-			e.putR2MinLow = candle.Low
-		}
-		if e.lowerStrike-e.putR2MinLow > 50.0 {
-			e.putR2Active = false
-			e.emitAuditLocked(OIBreakoutAuditEvent{
-				EventTime:    closeTime,
-				SetupName:    "PE_RETRACE_2",
-				Decision:     "STATE_TRANSITION",
-				SpotPrice:    candle.Close,
-				TargetStrike: e.lowerStrike,
-				Reason:       fmt.Sprintf("PE Retrace Rule 2 aborted: excursion %.2f pts > 50 pts below %.0f", e.lowerStrike-e.putR2MinLow, e.lowerStrike),
-			})
-		} else if candle.High >= e.lowerStrike-5.0 && candle.Close < e.lowerStrike && isRed {
-			ok, reason, sum3, latest := evaluateOI("BEARISH", e.lowerStrike)
-			if ok {
-				return triggerSignal(&OIBreakoutSignal{
-					Symbol:           e.cfg.Symbol,
-					Direction:        "BEARISH",
-					OptionType:       "PE",
-					SetupName:        "PE_RETRACE_2",
-					TargetStrike:     e.lowerStrike,
-					LowerStrike:      e.lowerStrike,
-					UpperStrike:      e.upperStrike,
-					SignalCandleTime: closeTime,
-					SpotClose:        candle.Close,
-					OIReason:         reason,
-					OISumOrSpike:     sum3,
-					OILatestDelta:    latest,
-				}, fmt.Sprintf("PE Retrace Rule 2: 5pt buffer retest at %.2f & Red close %.2f < %.0f (%s)", candle.High, candle.Close, e.lowerStrike, reason))
-			}
-			e.emitAuditLocked(OIBreakoutAuditEvent{
-				EventTime:     closeTime,
-				SetupName:     "PE_RETRACE_2",
-				Decision:      "SKIPPED_OI_FILTER",
-				SpotPrice:     candle.Close,
-				TargetStrike:  e.lowerStrike,
-				OISumOrSpike:  sum3,
-				OILatestDelta: latest,
-				Reason:        fmt.Sprintf("PE Retrace Rule 2 buffer retest rejected by 3-Strike OI: %s", reason),
-			})
-		}
-	}
-
-	if candle.Close < e.lowerStrike {
-		e.putBelowArmed = true
-		if !e.putR2Active && e.lowerStrike-candle.Low <= 50.0 {
-			e.putR2Active = true
-			e.putR2MinLow = candle.Low
-		}
-	}
-
-	// --- CALL SIDE (BULLISH -> CE, Retracement MANDATORY) ---
-	// Call Retracement Rule 1 (touch upperStrike, pullback <= 50 pts, Green close above within 10 candles, max 3 retracements)
-	if e.callR1Active {
-		e.callR1Candles++
-		if candle.Low < e.callR1MinLow {
+	} else if !e.callR1Active && !e.callR2Active && e.callRetraceCount < 3 {
+		if candle.High >= e.upperStrike && candle.Close <= e.upperStrike {
+			e.callR1Active = true
+			e.callPullbackSeen = true
+			e.callR1Candles = 0
 			e.callR1MinLow = candle.Low
-		}
-		if e.upperStrike-e.callR1MinLow > 50.0 {
-			e.callR1Active = false
+			e.supportState = "RETRACING"
 			e.emitAuditLocked(OIBreakoutAuditEvent{
 				EventTime:    closeTime,
-				SetupName:    "CE_RETRACE_1",
+				SetupName:    fmt.Sprintf("CE_RETRACE_%d", e.callRetraceCount+1),
 				Decision:     "STATE_TRANSITION",
 				SpotPrice:    candle.Close,
 				TargetStrike: e.upperStrike,
-				Reason:       fmt.Sprintf("CE Retrace Rule 1 aborted: pullback %.2f pts > 50 pts below %.0f", e.upperStrike-e.callR1MinLow, e.upperStrike),
+				Reason:       fmt.Sprintf("CE Pullback Leg armed (#%d/3): High %.2f touched %.0f & closed <= %.0f", e.callRetraceCount+1, candle.High, e.upperStrike, e.upperStrike),
 			})
-		} else if candle.Close > e.upperStrike && isGreen {
-			ok, reason, sum3, latest := evaluateOI("BULLISH", e.upperStrike)
-			if ok {
-				return triggerSignal(&OIBreakoutSignal{
-					Symbol:           e.cfg.Symbol,
-					Direction:        "BULLISH",
-					OptionType:       "CE",
-					SetupName:        "CE_RETRACE_1",
-					TargetStrike:     e.upperStrike,
-					LowerStrike:      e.lowerStrike,
-					UpperStrike:      e.upperStrike,
-					SignalCandleTime: closeTime,
-					SpotClose:        candle.Close,
-					OIReason:         reason,
-					OISumOrSpike:     sum3,
-					OILatestDelta:    latest,
-				}, fmt.Sprintf("CE Retrace Rule 1 (#%d, %d/10c): Green close %.2f > %.0f & Bullish 3-Strike OI (%s)", e.callRetraceCount, e.callR1Candles, candle.Close, e.upperStrike, reason))
-			}
-			e.emitAuditLocked(OIBreakoutAuditEvent{
-				EventTime:     closeTime,
-				SetupName:     "CE_RETRACE_1",
-				Decision:      "SKIPPED_OI_FILTER",
-				SpotPrice:     candle.Close,
-				TargetStrike:  e.upperStrike,
-				OISumOrSpike:  sum3,
-				OILatestDelta: latest,
-				Reason:        fmt.Sprintf("CE Retrace Rule 1 (#%d) rejected by 3-Strike OI: %s", e.callRetraceCount, reason),
-			})
-		} else if e.callR1Candles >= 10 {
-			e.callR1Active = false
-			e.emitAuditLocked(OIBreakoutAuditEvent{
-				EventTime:    closeTime,
-				SetupName:    "CE_RETRACE_1",
-				Decision:     "STATE_TRANSITION",
-				SpotPrice:    candle.Close,
-				TargetStrike: e.upperStrike,
-				Reason:       "CE Retrace Rule 1 expired after 10 candles without Green close above upper strike",
-			})
-		}
-	} else if candle.High >= e.upperStrike && candle.Close <= e.upperStrike && e.callRetraceCount < 3 {
-		e.callRetraceCount++
-		e.callR1Active = true
-		e.callR1Candles = 0
-		e.callR1MinLow = candle.Low
-		e.supportState = "RETRACING"
-		prevInfo := ""
-		if e.prevRetraceSummary != "" {
-			prevInfo = " | Prev Retrace: " + e.prevRetraceSummary
-		}
-		e.emitAuditLocked(OIBreakoutAuditEvent{
-			EventTime:    closeTime,
-			SetupName:    "CE_RETRACE_1",
-			Decision:     "STATE_TRANSITION",
-			SpotPrice:    candle.Close,
-			LowerStrike:  e.lowerStrike,
-			UpperStrike:  e.upperStrike,
-			TargetStrike: e.upperStrike,
-			Reason:       fmt.Sprintf("CE Retrace Rule 1 armed (#%d/3): High %.2f touched %.0f & closed <= %.0f [Box %.0f-%.0f]%s", e.callRetraceCount, candle.High, e.upperStrike, e.upperStrike, e.lowerStrike, e.upperStrike, prevInfo),
-		})
-		e.prevRetraceSummary = fmt.Sprintf("CE_RETRACE_1 #%d armed@%s (Low=%.2f, Box=%.0f-%.0f)", e.callRetraceCount, closeTime.Format("15:04"), candle.Low, e.lowerStrike, e.upperStrike)
-	}
-
-	// Call Retracement Rule 2 (close above upperStrike <= 50 pts, pullback to upperStrike + 5 buffer, Green close above)
-	if e.callR2Active {
-		if candle.High > e.callR2MaxHigh {
+		} else if candle.Close > e.upperStrike && candle.High-e.upperStrike <= 50.0 {
+			e.callR2Active = true
+			e.callPullbackSeen = false
 			e.callR2MaxHigh = candle.High
-		}
-		if e.callR2MaxHigh-e.upperStrike > 50.0 {
-			e.callR2Active = false
-			e.resistanceState = "IDLE"
+			e.callR1MinLow = e.upperStrike
+			e.resistanceState = "RETESTING"
 			e.emitAuditLocked(OIBreakoutAuditEvent{
 				EventTime:    closeTime,
-				SetupName:    "CE_RETRACE_2",
+				SetupName:    fmt.Sprintf("CE_RETRACE_%d", e.callRetraceCount+1),
 				Decision:     "STATE_TRANSITION",
 				SpotPrice:    candle.Close,
 				TargetStrike: e.upperStrike,
-				Reason:       fmt.Sprintf("CE Retrace Rule 2 aborted: excursion %.2f pts > 50 pts above %.0f", e.callR2MaxHigh-e.upperStrike, e.upperStrike),
-			})
-		} else if candle.Low <= e.upperStrike+5.0 && candle.Close > e.upperStrike && isGreen {
-			ok, reason, sum3, latest := evaluateOI("BULLISH", e.upperStrike)
-			if ok {
-				return triggerSignal(&OIBreakoutSignal{
-					Symbol:           e.cfg.Symbol,
-					Direction:        "BULLISH",
-					OptionType:       "CE",
-					SetupName:        "CE_RETRACE_2",
-					TargetStrike:     e.upperStrike,
-					LowerStrike:      e.lowerStrike,
-					UpperStrike:      e.upperStrike,
-					SignalCandleTime: closeTime,
-					SpotClose:        candle.Close,
-					OIReason:         reason,
-					OISumOrSpike:     sum3,
-					OILatestDelta:    latest,
-				}, fmt.Sprintf("CE Retrace Rule 2: 5pt buffer retest at %.2f & Green close %.2f > %.0f (%s)", candle.Low, candle.Close, e.upperStrike, reason))
-			}
-			e.emitAuditLocked(OIBreakoutAuditEvent{
-				EventTime:     closeTime,
-				SetupName:     "CE_RETRACE_2",
-				Decision:      "SKIPPED_OI_FILTER",
-				SpotPrice:     candle.Close,
-				TargetStrike:  e.upperStrike,
-				OISumOrSpike:  sum3,
-				OILatestDelta: latest,
-				Reason:        fmt.Sprintf("CE Retrace Rule 2 buffer retest rejected by 3-Strike OI: %s", reason),
+				Reason:       fmt.Sprintf("CE Breakout closed above %.0f (Spot %.2f <= +50 pts); awaiting pullback leg for N-formation", e.upperStrike, candle.Close),
 			})
 		}
-	} else if candle.Close > e.upperStrike && candle.High-e.upperStrike <= 50.0 && e.callRetraceCount < 3 {
-		e.callRetraceCount++
-		e.callR2Active = true
-		e.callR2MaxHigh = candle.High
-		e.resistanceState = "RETESTING"
-		prevInfo := ""
-		if e.prevRetraceSummary != "" {
-			prevInfo = " | Prev Retrace: " + e.prevRetraceSummary
-		}
-		e.emitAuditLocked(OIBreakoutAuditEvent{
-			EventTime:    closeTime,
-			SetupName:    "CE_RETRACE_2",
-			Decision:     "STATE_TRANSITION",
-			SpotPrice:    candle.Close,
-			LowerStrike:  e.lowerStrike,
-			UpperStrike:  e.upperStrike,
-			TargetStrike: e.upperStrike,
-			Reason:       fmt.Sprintf("CE Retrace Rule 2 armed (#%d/3): Spot %.2f closed above %.0f (<= +50 pts) [Box %.0f-%.0f]; retracement mandatory (awaiting <= %.0f retest)%s", e.callRetraceCount, candle.Close, e.upperStrike, e.lowerStrike, e.upperStrike, e.upperStrike+5.0, prevInfo),
-		})
-		e.prevRetraceSummary = fmt.Sprintf("CE_RETRACE_2 #%d armed@%s (Close=%.2f, Box=%.0f-%.0f)", e.callRetraceCount, closeTime.Format("15:04"), candle.Close, e.lowerStrike, e.upperStrike)
 	}
 
 	return nil
