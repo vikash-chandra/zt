@@ -12,6 +12,14 @@ import (
 	"go.uber.org/zap"
 )
 
+type es5RearmSnapshot struct {
+	master     *data.Candle
+	masterIdx  int
+	masterDir  string
+	confirm    *data.Candle
+	confirmIdx int
+}
+
 // EMAS5BreakoutEngine implements the EMA S5 Breakout Strategy
 type EMAS5BreakoutEngine struct {
 	logger                    *zap.Logger
@@ -37,6 +45,8 @@ type EMAS5BreakoutEngine struct {
 	childInsideCandleCounts        map[string]int
 	childConfirmationCandles       map[string]*data.Candle
 	childConfirmationCandleIndices map[string]int
+	lastTriggeredSetup             map[string]*es5RearmSnapshot
+	rearmAfterTime                 map[string]time.Time
 
 	// Configurable Parameters
 	maxTradesPerStock   int     // Max trades per stock per day (default: 2)
@@ -113,6 +123,8 @@ func NewEMAS5BreakoutEngine(
 		childInsideCandleCounts:        make(map[string]int),
 		childConfirmationCandles:       make(map[string]*data.Candle),
 		childConfirmationCandleIndices: make(map[string]int),
+		lastTriggeredSetup:             make(map[string]*es5RearmSnapshot),
+		rearmAfterTime:                 make(map[string]time.Time),
 		maxTradesPerStock:              maxTradesPerStock,
 		rallyCandlesCount:         rallyCandlesCount,
 		minReboundPct:             minReboundPct,
@@ -2182,6 +2194,9 @@ func (e *EMAS5BreakoutEngine) CheckBreakout(symbol string, ltp float64, bias str
 	if e.tradeCountsPerStock[symbol] >= e.maxTradesPerStock {
 		return nil
 	}
+	if rearmAt, ok := e.rearmAfterTime[symbol]; ok && !rearmAt.IsZero() && time.Now().Before(rearmAt) {
+		return nil
+	}
 
 	confirm := e.confirmationCandles[symbol]
 	childConfirm := e.childConfirmationCandles[symbol]
@@ -2266,6 +2281,14 @@ func (e *EMAS5BreakoutEngine) CheckBreakout(symbol string, ltp float64, bias str
 						map[string]interface{}{"ltp": ltp, "trigger_high": childTrigger, "confirmation_high": childConfirm.High, "sl_anchor_low": slAnchorLow, "sl_anchor_type": slAnchorType, "trade_count": e.tradeCountsPerStock[symbol], "tier": "CHILD"},
 					)
 
+					// Snapshot setup for potential next-candle re-arm before resetting
+					e.lastTriggeredSetup[symbol] = &es5RearmSnapshot{
+						master:     childMaster,
+						masterIdx:  e.childMasterCandleIndices[symbol],
+						masterDir:  masterDir,
+						confirm:    childConfirm,
+						confirmIdx: e.childConfirmationCandleIndices[symbol],
+					}
 					// Reset active setup state for symbol (invalidates remaining setups)
 					e.resetSymbolSetup(symbol)
 
@@ -2346,6 +2369,14 @@ func (e *EMAS5BreakoutEngine) CheckBreakout(symbol string, ltp float64, bias str
 					map[string]interface{}{"ltp": ltp, "trigger_high": parentTrigger, "confirmation_high": confirm.High, "sl_anchor_low": slAnchorLow, "sl_anchor_type": slAnchorType, "trade_count": e.tradeCountsPerStock[symbol], "tier": "PARENT"},
 				)
 
+			// Snapshot setup for potential next-candle re-arm before resetting
+			e.lastTriggeredSetup[symbol] = &es5RearmSnapshot{
+				master:     master,
+				masterIdx:  e.masterCandleIndices[symbol],
+				masterDir:  masterDir,
+				confirm:    confirm,
+				confirmIdx: e.confirmationCandleIndices[symbol],
+			}
 			// Reset active setup state for symbol (invalidates remaining setups)
 			e.resetSymbolSetup(symbol)
 
@@ -2416,6 +2447,14 @@ func (e *EMAS5BreakoutEngine) CheckBreakout(symbol string, ltp float64, bias str
 						map[string]interface{}{"ltp": ltp, "trigger_low": childTrigger, "confirmation_low": childConfirm.Low, "sl_anchor_high": slAnchorHigh, "sl_anchor_type": slAnchorType, "trade_count": e.tradeCountsPerStock[symbol], "tier": "CHILD"},
 					)
 
+					// Snapshot setup for potential next-candle re-arm before resetting
+					e.lastTriggeredSetup[symbol] = &es5RearmSnapshot{
+						master:     childMaster,
+						masterIdx:  e.childMasterCandleIndices[symbol],
+						masterDir:  masterDir,
+						confirm:    childConfirm,
+						confirmIdx: e.childConfirmationCandleIndices[symbol],
+					}
 					// Reset active setup state for symbol (invalidates remaining setups)
 					e.resetSymbolSetup(symbol)
 
@@ -2496,6 +2535,14 @@ func (e *EMAS5BreakoutEngine) CheckBreakout(symbol string, ltp float64, bias str
 					map[string]interface{}{"ltp": ltp, "trigger_low": parentTrigger, "confirmation_low": confirm.Low, "sl_anchor_high": slAnchorHigh, "sl_anchor_type": slAnchorType, "trade_count": e.tradeCountsPerStock[symbol], "tier": "PARENT"},
 				)
 
+			// Snapshot setup for potential next-candle re-arm before resetting
+			e.lastTriggeredSetup[symbol] = &es5RearmSnapshot{
+				master:     master,
+				masterIdx:  e.masterCandleIndices[symbol],
+				masterDir:  masterDir,
+				confirm:    confirm,
+				confirmIdx: e.confirmationCandleIndices[symbol],
+			}
 			// Reset active setup state for symbol (invalidates remaining setups)
 			e.resetSymbolSetup(symbol)
 
@@ -2638,8 +2685,28 @@ func (e *EMAS5BreakoutEngine) Reset() {
 	e.childInsideCandleCounts = make(map[string]int)
 	e.childConfirmationCandles = make(map[string]*data.Candle)
 	e.childConfirmationCandleIndices = make(map[string]int)
+	e.lastTriggeredSetup = make(map[string]*es5RearmSnapshot)
+	e.rearmAfterTime = make(map[string]time.Time)
 
 	e.logger.Info("EMAS5_BREAKOUT strategy engine state reset successfully")
+}
+
+// RearmAfterCancel restores the confirmation setup after an unfilled entry order is cancelled at candle close,
+// allowing the symbol to re-trigger from nextCandleStart onward if price breaks the confirmation level again.
+func (e *EMAS5BreakoutEngine) RearmAfterCancel(symbol string, nextCandleStart time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.tradeCountsPerStock[symbol] > 0 {
+		e.tradeCountsPerStock[symbol]--
+	}
+	if snap := e.lastTriggeredSetup[symbol]; snap != nil {
+		e.masterCandles[symbol] = snap.master
+		e.masterCandleIndices[symbol] = snap.masterIdx
+		e.masterDirections[symbol] = snap.masterDir
+		e.confirmationCandles[symbol] = snap.confirm
+		e.confirmationCandleIndices[symbol] = snap.confirmIdx
+	}
+	e.rearmAfterTime[symbol] = nextCandleStart
 }
 
 // RestoreTriggeredTrade restores completed trade state from database on bot restart

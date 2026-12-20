@@ -28,6 +28,8 @@ type VandeBharatTrapEngine struct {
 	slAnchorPrices       map[string]float64      // Fixed SL Anchor price (Candle 2 Low for BUY, Candle 2 High for SELL)
 	firstCandles         map[string]*data.Candle // 1st candle of day (09:15 AM IST)
 	triggeredTrades      map[string]bool
+	rearmAfterTime       map[string]time.Time
+	rearmedFromCancel    map[string]bool
 	rollingCandles       map[string][]data.Candle
 	fakeMasterMaxPct     float64 // Max candle range % for 1st Fake Master candle (default: 3.0%)
 	masterMaxPct         float64 // Master Candle Max Range (%) - also bounds entry price move from PDH/PDL (default: 1.8%)
@@ -72,6 +74,8 @@ func NewVandeBharatTrapEngine(logger *zap.Logger, fakeMasterMaxPct, masterMaxPct
 		slAnchorPrices:       make(map[string]float64),
 		firstCandles:         make(map[string]*data.Candle),
 		triggeredTrades:      make(map[string]bool),
+		rearmAfterTime:       make(map[string]time.Time),
+		rearmedFromCancel:    make(map[string]bool),
 		rollingCandles:       make(map[string][]data.Candle),
 		fakeMasterMaxPct:     fakeMasterMaxPct,
 		masterMaxPct:         masterMaxPct,
@@ -694,7 +698,7 @@ func (e *VandeBharatTrapEngine) OnCandleClose(candle *data.Candle, symbol string
 					vbtBuyBuffer = float64(e.breakoutBufferTicks) * 0.05
 				}
 				if candle.High >= triggerLevel+vbtBuyBuffer || candle.Close >= triggerLevel+vbtBuyBuffer {
-					if !e.triggeredTrades[symbol] {
+					if !e.triggeredTrades[symbol] && !e.rearmedFromCancel[symbol] {
 						e.logger.Info("Trap Rule 3: Breakout candle broke trigger level but trade was not executed in the same candle -> Setup cancelled",
 							zap.String("symbol", symbol),
 							zap.Float64("trigger_level", triggerLevel),
@@ -743,7 +747,7 @@ func (e *VandeBharatTrapEngine) OnCandleClose(candle *data.Candle, symbol string
 					vbtSellBuffer = float64(e.breakoutBufferTicks) * 0.05
 				}
 				if candle.Low <= triggerLevel-vbtSellBuffer || candle.Close <= triggerLevel-vbtSellBuffer {
-					if !e.triggeredTrades[symbol] {
+					if !e.triggeredTrades[symbol] && !e.rearmedFromCancel[symbol] {
 						e.logger.Info("Trap Rule 3: Breakdown candle broke trigger level but trade was not executed in the same candle -> Setup cancelled",
 							zap.String("symbol", symbol),
 							zap.Float64("trigger_level", triggerLevel),
@@ -775,6 +779,9 @@ func (e *VandeBharatTrapEngine) CheckBreakout(symbol string, ltp float64, bias s
 	defer e.mu.Unlock()
 
 	if e.triggeredTrades[symbol] {
+		return nil
+	}
+	if rearmAt, ok := e.rearmAfterTime[symbol]; ok && !rearmAt.IsZero() && time.Now().Before(rearmAt) {
 		return nil
 	}
 
@@ -946,7 +953,19 @@ func (e *VandeBharatTrapEngine) Reset() {
 	e.slAnchorPrices = make(map[string]float64)
 	e.firstCandles = make(map[string]*data.Candle)
 	e.triggeredTrades = make(map[string]bool)
+	e.rearmAfterTime = make(map[string]time.Time)
+	e.rearmedFromCancel = make(map[string]bool)
 	e.logger.Info("VANDE_BHARAT_TRAP strategy engine state reset successfully")
+}
+
+// RearmAfterCancel clears the trigger lock after an unfilled entry order is cancelled at candle close,
+// allowing the symbol to re-trigger from nextCandleStart onward if price breaks the trigger level again.
+func (e *VandeBharatTrapEngine) RearmAfterCancel(symbol string, nextCandleStart time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.triggeredTrades, symbol)
+	e.rearmAfterTime[symbol] = nextCandleStart
+	e.rearmedFromCancel[symbol] = true
 }
 
 // RestoreTriggeredTrade registers an already triggered trade for a symbol

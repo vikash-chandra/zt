@@ -25268,6 +25268,8 @@
             const lvEnforceTrend = lvCfg.enforce_market_trend !== undefined ? lvCfg.enforce_market_trend : (eqConfigs['lv_enforce_market_trend'] !== 'false');
             const lvEnforceTrendEl = document.getElementById('ts-lv-enforce-trend');
             if (lvEnforceTrendEl) lvEnforceTrendEl.checked = lvEnforceTrend !== false;
+            const lvCancelNextEl = document.getElementById('ts-lv-cancel-next-candle');
+            if (lvCancelNextEl) lvCancelNextEl.checked = eqConfigs['lv_cancel_on_next_candle'] === 'true';
 
             // Populate LV Selection Checkboxes
             const lvContainer = document.getElementById('ts-lv-selection-container');
@@ -25319,6 +25321,8 @@
             const vbEnforceTrend = vbCfg.enforce_market_trend !== undefined ? vbCfg.enforce_market_trend : (eqConfigs['vb_enforce_market_trend'] !== 'false');
             const vbEnforceTrendEl = document.getElementById('ts-vb-enforce-trend');
             if (vbEnforceTrendEl) vbEnforceTrendEl.checked = vbEnforceTrend !== false;
+            const vbCancelNextEl = document.getElementById('ts-vb-cancel-next-candle');
+            if (vbCancelNextEl) vbCancelNextEl.checked = eqConfigs['vb_cancel_on_next_candle'] === 'true';
 
             // Populate VB Selection Checkboxes
             const vbContainer = document.getElementById('ts-vb-selection-container');
@@ -25375,6 +25379,8 @@
             const fbEnforceTrend = fbCfg.enforce_market_trend !== undefined ? fbCfg.enforce_market_trend : (eqConfigs['fb_enforce_market_trend'] !== 'false');
             const fbEnforceTrendEl = document.getElementById('ts-fb-enforce-trend');
             if (fbEnforceTrendEl) fbEnforceTrendEl.checked = fbEnforceTrend !== false;
+            const fbCancelNextEl = document.getElementById('ts-fb-cancel-next-candle');
+            if (fbCancelNextEl) fbCancelNextEl.checked = eqConfigs['fb_cancel_on_next_candle'] === 'true';
 
             // Populate FB Selection Checkboxes
             const fbContainer = document.getElementById('ts-fb-selection-container');
@@ -25429,6 +25435,8 @@
             const vbtEnforceTrend = vbtCfg.enforce_market_trend !== undefined ? vbtCfg.enforce_market_trend : (eqConfigs['vbt_enforce_market_trend'] !== 'false');
             const vbtEnforceTrendEl = document.getElementById('ts-vbt-enforce-trend');
             if (vbtEnforceTrendEl) vbtEnforceTrendEl.checked = vbtEnforceTrend !== false;
+            const vbtCancelNextEl = document.getElementById('ts-vbt-cancel-next-candle');
+            if (vbtCancelNextEl) vbtCancelNextEl.checked = eqConfigs['vbt_cancel_on_next_candle'] === 'true';
 
             // Populate VBT Selection Checkboxes
             const vbtContainer = document.getElementById('ts-vbt-selection-container');
@@ -25498,6 +25506,8 @@
             const es5EnforceTrend = es5Cfg.enforce_market_trend !== undefined ? es5Cfg.enforce_market_trend : (eqConfigs['es5_enforce_market_trend'] !== 'false');
             const es5EnforceTrendEl = document.getElementById('ts-es5-enforce-trend');
             if (es5EnforceTrendEl) es5EnforceTrendEl.checked = es5EnforceTrend !== false;
+            const es5CancelNextEl = document.getElementById('ts-es5-cancel-next-candle');
+            if (es5CancelNextEl) es5CancelNextEl.checked = eqConfigs['es5_cancel_on_next_candle'] === 'true';
 
             // Populate ES5 Selection Checkboxes
             const es5Container = document.getElementById('ts-es5-selection-container');
@@ -25523,6 +25533,8 @@
             document.getElementById('eq-entry-limit-anchor').value = eqConfigs['entry_limit_anchor'] || 'CONFIRMATION_CANDLE';
             document.getElementById('eq-entry-limit-offset-ticks').value = eqConfigs['entry_limit_offset_ticks'] !== undefined ? eqConfigs['entry_limit_offset_ticks'] : '-2';
             document.getElementById('eq-entry-limit-timeout-sec').value = eqConfigs['entry_limit_timeout_sec'] || '60';
+            const eqCancelNextEl = document.getElementById('eq-cancel-on-next-candle');
+            if (eqCancelNextEl) eqCancelNextEl.checked = eqConfigs['entry_cancel_on_next_candle'] === 'true';
             document.getElementById('eq-risk-inr').value = eqConfigs['risk_per_trade_inr'] || '500.0';
             document.getElementById('eq-capital-inr').value = eqConfigs['capital_inr'] || '100000.0';
             document.getElementById('eq-max-positions').value = eqConfigs['max_open_positions'] || '3';
@@ -25841,6 +25853,7 @@
             eq['entry_limit_anchor'] = document.getElementById('eq-entry-limit-anchor').value || 'CONFIRMATION_CANDLE';
             eq['entry_limit_offset_ticks'] = document.getElementById('eq-entry-limit-offset-ticks').value || '0';
             eq['entry_limit_timeout_sec'] = document.getElementById('eq-entry-limit-timeout-sec').value || '60';
+            eq['entry_cancel_on_next_candle'] = (document.getElementById('eq-cancel-on-next-candle') && document.getElementById('eq-cancel-on-next-candle').checked) ? 'true' : 'false';
             eq['risk_per_trade_inr'] = document.getElementById('eq-risk-inr').value || '500.0';
             eq['capital_inr'] = document.getElementById('eq-capital-inr').value || '100000.0';
             eq['max_open_positions'] = document.getElementById('eq-max-positions').value || '3';
@@ -25858,6 +25871,11 @@
             eq['fb_enforce_market_trend'] = fbCfg.enforce_market_trend ? 'true' : 'false';
             eq['vbt_enforce_market_trend'] = vbtCfg.enforce_market_trend ? 'true' : 'false';
             eq['es5_enforce_market_trend'] = es5Cfg.enforce_market_trend ? 'true' : 'false';
+            eq['lv_cancel_on_next_candle'] = (document.getElementById('ts-lv-cancel-next-candle') && document.getElementById('ts-lv-cancel-next-candle').checked) ? 'true' : 'false';
+            eq['vb_cancel_on_next_candle'] = (document.getElementById('ts-vb-cancel-next-candle') && document.getElementById('ts-vb-cancel-next-candle').checked) ? 'true' : 'false';
+            eq['fb_cancel_on_next_candle'] = (document.getElementById('ts-fb-cancel-next-candle') && document.getElementById('ts-fb-cancel-next-candle').checked) ? 'true' : 'false';
+            eq['vbt_cancel_on_next_candle'] = (document.getElementById('ts-vbt-cancel-next-candle') && document.getElementById('ts-vbt-cancel-next-candle').checked) ? 'true' : 'false';
+            eq['es5_cancel_on_next_candle'] = (document.getElementById('ts-es5-cancel-next-candle') && document.getElementById('ts-es5-cancel-next-candle').checked) ? 'true' : 'false';
             eq['lv_trade_end_time'] = lvCfg.trade_end_time;
             eq['lv_min_candles_to_ignore'] = String(lvCfg.min_candles_to_ignore);
             eq['lv_sl_buffer_pct'] = String(lvCfg.sl_buffer_pct);
@@ -29524,6 +29542,16 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                 </div>
                                 <div class="kite-form-row">
                                     <div class="row-text">
+                                        <span class="row-label">Cancel Unfilled Order on Next Candle &amp; Re-Arm</span>
+                                        <span class="row-subtext">Cancel if not filled in same 5m candle and re-arm for next candle</span>
+                                    </div>
+                                    <label class="kite-switch">
+                                        <input type="checkbox" id="ts-lv-cancel-next-candle">
+                                        <span class="kite-slider"></span>
+                                    </label>
+                                </div>
+                                <div class="kite-form-row">
+                                    <div class="row-text">
                                         <span class="row-label">Trade Cutoff Time (IST)</span>
                                         <span class="row-subtext">No new entries after time (HH:MM:SS)</span>
                                     </div>
@@ -29666,6 +29694,16 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                     </div>
                                     <label class="kite-switch">
                                         <input type="checkbox" id="ts-vb-enforce-trend">
+                                        <span class="kite-slider"></span>
+                                    </label>
+                                </div>
+                                <div class="kite-form-row">
+                                    <div class="row-text">
+                                        <span class="row-label">Cancel Unfilled Order on Next Candle &amp; Re-Arm</span>
+                                        <span class="row-subtext">Cancel if not filled in same 5m candle and re-arm for next candle</span>
+                                    </div>
+                                    <label class="kite-switch">
+                                        <input type="checkbox" id="ts-vb-cancel-next-candle">
                                         <span class="kite-slider"></span>
                                     </label>
                                 </div>
@@ -29861,6 +29899,16 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                 </div>
                                 <div class="kite-form-row">
                                     <div class="row-text">
+                                        <span class="row-label">Cancel Unfilled Order on Next Candle &amp; Re-Arm</span>
+                                        <span class="row-subtext">Cancel if not filled in same 5m candle and re-arm for next candle</span>
+                                    </div>
+                                    <label class="kite-switch">
+                                        <input type="checkbox" id="ts-fb-cancel-next-candle">
+                                        <span class="kite-slider"></span>
+                                    </label>
+                                </div>
+                                <div class="kite-form-row">
+                                    <div class="row-text">
                                         <span class="row-label">Trade Cutoff Time (IST)</span>
                                         <span class="row-subtext">No new entries after time (HH:MM:SS)</span>
                                     </div>
@@ -30050,6 +30098,16 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                 </div>
                                 <div class="kite-form-row">
                                     <div class="row-text">
+                                        <span class="row-label">Cancel Unfilled Order on Next Candle &amp; Re-Arm</span>
+                                        <span class="row-subtext">Cancel if not filled in same 5m candle and re-arm for next candle</span>
+                                    </div>
+                                    <label class="kite-switch">
+                                        <input type="checkbox" id="ts-vbt-cancel-next-candle">
+                                        <span class="kite-slider"></span>
+                                    </label>
+                                </div>
+                                <div class="kite-form-row">
+                                    <div class="row-text">
                                         <span class="row-label">Trade Cutoff Time (IST)</span>
                                         <span class="row-subtext">No new entries after time (HH:MM:SS)</span>
                                     </div>
@@ -30228,6 +30286,16 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                     </div>
                                     <label class="kite-switch">
                                         <input type="checkbox" id="ts-es5-enforce-trend">
+                                        <span class="kite-slider"></span>
+                                    </label>
+                                </div>
+                                <div class="kite-form-row">
+                                    <div class="row-text">
+                                        <span class="row-label">Cancel Unfilled Order on Next Candle &amp; Re-Arm</span>
+                                        <span class="row-subtext">Cancel if not filled in same 5m candle and re-arm for next candle</span>
+                                    </div>
+                                    <label class="kite-switch">
+                                        <input type="checkbox" id="ts-es5-cancel-next-candle">
                                         <span class="kite-slider"></span>
                                     </label>
                                 </div>
@@ -30518,6 +30586,16 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                         </div>
                                         <input type="number" id="eq-entry-limit-timeout-sec" class="kite-input"
                                             style="width:80px;" min="5" max="900" step="5" value="60">
+                                    </div>
+                                    <div class="kite-form-row">
+                                        <div class="row-text">
+                                            <span class="row-label">Cancel on Next Candle (All Equity)</span>
+                                            <span class="row-subtext">Cancel unfilled limit order at candle close &amp; re-arm next candle</span>
+                                        </div>
+                                        <label class="kite-switch">
+                                            <input type="checkbox" id="eq-cancel-on-next-candle">
+                                            <span class="kite-slider"></span>
+                                        </label>
                                     </div>
                                     <div class="kite-form-row" id="row-limit-buffer">
                                         <div class="row-text">

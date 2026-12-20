@@ -22,6 +22,7 @@ type FakeBreakoutEngine struct {
 	confirmationCandles map[string]*data.Candle // 2nd candle of day
 	firstCandles        map[string]*data.Candle // 1st candle of day (09:15 AM IST)
 	triggeredTrades     map[string]bool
+	rearmAfterTime      map[string]time.Time
 	rollingCandles      map[string][]data.Candle
 	gapUpMinPct         float64 // Min opening gap up % from Yesterday's Close for SELL (default: 4.0%)
 	gapUpMaxPct         float64 // Max opening gap up % from Yesterday's Close for SELL (default: 8.0%)
@@ -65,6 +66,7 @@ func NewFakeBreakoutEngine(logger *zap.Logger, gapUpMinPct, gapUpMaxPct, gapDown
 		confirmationCandles: make(map[string]*data.Candle),
 		firstCandles:        make(map[string]*data.Candle),
 		triggeredTrades:     make(map[string]bool),
+		rearmAfterTime:      make(map[string]time.Time),
 		rollingCandles:      make(map[string][]data.Candle),
 		gapUpMinPct:         gapUpMinPct,
 		gapUpMaxPct:         gapUpMaxPct,
@@ -302,7 +304,17 @@ func (e *FakeBreakoutEngine) Reset() {
 	e.confirmationCandles = make(map[string]*data.Candle)
 	e.firstCandles = make(map[string]*data.Candle)
 	e.triggeredTrades = make(map[string]bool)
+	e.rearmAfterTime = make(map[string]time.Time)
 	e.rollingCandles = make(map[string][]data.Candle)
+}
+
+// RearmAfterCancel clears the trigger lock after an unfilled entry order is cancelled at candle close,
+// allowing the symbol to re-trigger from nextCandleStart onward if price breaks the confirmation level again.
+func (e *FakeBreakoutEngine) RearmAfterCancel(symbol string, nextCandleStart time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.triggeredTrades, symbol)
+	e.rearmAfterTime[symbol] = nextCandleStart
 }
 
 // OnCandleClose processes finalized candles and tracks Master & Confirmation candles
@@ -594,6 +606,9 @@ func (e *FakeBreakoutEngine) CheckBreakout(symbol string, ltp float64, bias stri
 	defer e.mu.Unlock()
 
 	if e.triggeredTrades[symbol] {
+		return nil
+	}
+	if rearmAt, ok := e.rearmAfterTime[symbol]; ok && !rearmAt.IsZero() && time.Now().Before(rearmAt) {
 		return nil
 	}
 

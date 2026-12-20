@@ -565,13 +565,33 @@ func (tb *TradingBot) orderManagementLoop() {
 							}
 						}
 
-						if time.Since(pos.CreatedAt) >= time.Duration(timeoutSec)*time.Second {
-							tb.logger.Warn("Cancelling pending entry order: did not fill within entry limit timeout",
-								map[string]interface{}{"order_id": orderID, "symbol": pos.Symbol, "status": orderStatus.Status, "timeout_sec": timeoutSec})
+						cancelOnNextCandle := tb.isStrategyCancelOnNextCandle(pos.Strategy)
+						shouldCancel := false
+						cancelReason := ""
+						var nextCandleStart time.Time
+						if cancelOnNextCandle {
+							interval := tb.getStrategyCandleInterval(pos.Strategy)
+							candleEnd := pos.CreatedAt.In(data.ISTLocation).Truncate(interval).Add(interval)
+							if !time.Now().In(data.ISTLocation).Before(candleEnd) {
+								shouldCancel = true
+								nextCandleStart = candleEnd
+								cancelReason = fmt.Sprintf("Entry limit order %s cancelled at next candle (%s) without same-candle fill; strategy re-armed", orderID, candleEnd.Format("15:04:05"))
+							}
+						} else if time.Since(pos.CreatedAt) >= time.Duration(timeoutSec)*time.Second {
+							shouldCancel = true
+							cancelReason = fmt.Sprintf("Entry limit order %s cancelled after %ds timeout without retest fill", orderID, timeoutSec)
+						}
+
+						if shouldCancel {
+							tb.logger.Warn("Cancelling pending entry order",
+								map[string]interface{}{"order_id": orderID, "symbol": pos.Symbol, "strategy": pos.Strategy, "status": orderStatus.Status, "cancel_on_next_candle": cancelOnNextCandle, "timeout_sec": timeoutSec})
 							tb.execMgr.CancelOrder(orderID)
 							if orderStatus.FilledQuantity == 0 {
 								tb.riskMgr.OnOrderClose(orderID, 0, 0)
 								_ = tb.db.CloseOpenPosition(tb.ctx, orderID, 0)
+								if cancelOnNextCandle {
+									tb.rearmStrategyAfterCancel(pos.Strategy, pos.Symbol, nextCandleStart)
+								}
 								if tb.tracer != nil {
 									tb.tracer.Emit(&data.StrategyEvent{
 										Symbol:       pos.Symbol,
@@ -580,9 +600,9 @@ func (tb *TradingBot) orderManagementLoop() {
 										Severity:     "WARNING",
 										Direction:    pos.Side,
 										Title:        fmt.Sprintf("%s Entry Limit Order Expired", pos.Strategy),
-										Reason:       fmt.Sprintf("Entry limit order %s cancelled after %ds timeout without retest fill", orderID, timeoutSec),
+										Reason:       cancelReason,
 										TriggerPrice: pos.EntryPrice,
-										Details:      map[string]interface{}{"order_id": orderID, "timeout_sec": timeoutSec, "status": orderStatus.Status},
+										Details:      map[string]interface{}{"order_id": orderID, "timeout_sec": timeoutSec, "cancel_on_next_candle": cancelOnNextCandle, "status": orderStatus.Status},
 									})
 								}
 							}
@@ -2014,4 +2034,53 @@ func (tb *TradingBot) getStrategyLimitTimeoutSec(strategyName string) int {
 		return tb.cfg.EntryLimitTimeoutSec
 	}
 	return 60
+}
+
+type rearmableStrategy interface {
+	RearmAfterCancel(symbol string, nextCandleStart time.Time)
+}
+
+func (tb *TradingBot) isStrategyCancelOnNextCandle(strategyName string) bool {
+	if tb.cfg == nil {
+		return false
+	}
+	switch strings.ToUpper(strings.TrimSpace(strategyName)) {
+	case "EMAS5_BREAKOUT":
+		return tb.cfg.ES5CancelOnNextCandle || tb.cfg.EntryCancelOnNextCandle
+	case "VANDE_BHARAT":
+		return tb.cfg.VBCancelOnNextCandle || tb.cfg.EntryCancelOnNextCandle
+	case "VANDE_BHARAT_TRAP":
+		return tb.cfg.VBTCancelOnNextCandle || tb.cfg.EntryCancelOnNextCandle
+	case "FAKE_BREAKOUT":
+		return tb.cfg.FBCancelOnNextCandle || tb.cfg.EntryCancelOnNextCandle
+	case "LOW_VOLUME":
+		return tb.cfg.LVCancelOnNextCandle || tb.cfg.EntryCancelOnNextCandle
+	default:
+		return tb.cfg.EntryCancelOnNextCandle
+	}
+}
+
+func (tb *TradingBot) getStrategyCandleInterval(strategyName string) time.Duration {
+	target := strings.TrimSpace(strategyName)
+	for _, strat := range tb.activeStrategies {
+		if strat != nil && strings.EqualFold(strat.Name(), target) {
+			if tf := strings.ToLower(strings.TrimSpace(strat.CandleTimeFrame())); tf == "1m" {
+				return time.Minute
+			}
+			break
+		}
+	}
+	return 5 * time.Minute
+}
+
+func (tb *TradingBot) rearmStrategyAfterCancel(strategyName, symbol string, nextCandleStart time.Time) {
+	target := strings.TrimSpace(strategyName)
+	for _, strat := range tb.activeStrategies {
+		if strat != nil && strings.EqualFold(strat.Name(), target) {
+			if r, ok := strat.(rearmableStrategy); ok {
+				r.RearmAfterCancel(symbol, nextCandleStart)
+			}
+			break
+		}
+	}
 }

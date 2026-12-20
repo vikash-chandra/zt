@@ -20,8 +20,9 @@ type LowVolumeEngine struct {
 	firstCandles       map[string]*data.Candle  // symbol -> 1st 5m candle of day (09:15 AM IST)
 	pdHighs            map[string]float64       // symbol -> PDH reference level
 	pdLows             map[string]float64       // symbol -> PDL reference level
-	triggeredTrades    map[string]bool          // symbol -> whether a trade was triggered today
-	tradeEndTime       string                   // Entry cutoff time (default: "10:45:00")
+	triggeredTrades     map[string]bool          // symbol -> whether a trade was triggered today
+	rearmAfterTime      map[string]time.Time     // symbol -> earliest wall time allowed to re-trigger after cancel
+	tradeEndTime        string                   // Entry cutoff time (default: "10:45:00")
 	breakoutBufferTicks int                     // Breakout buffer in ticks (default: 1 tick = ₹0.05)
 	MinCandlesToIgnore int
 	candleTimeFrame    string
@@ -37,8 +38,9 @@ func NewLowVolumeEngine(logger *zap.Logger) *LowVolumeEngine {
 		firstCandles:       make(map[string]*data.Candle),
 		pdHighs:            make(map[string]float64),
 		pdLows:             make(map[string]float64),
-		triggeredTrades:    make(map[string]bool),
-		tradeEndTime:       "10:45:00",
+		triggeredTrades:     make(map[string]bool),
+		rearmAfterTime:      make(map[string]time.Time),
+		tradeEndTime:        "10:45:00",
 		breakoutBufferTicks: 1,
 		MinCandlesToIgnore: 0,
 		candleTimeFrame:    "5m",
@@ -287,6 +289,9 @@ func (e *LowVolumeEngine) CheckBreakout(symbol string, ltp float64, bias string)
 	if e.triggeredTrades[symbol] {
 		return nil
 	}
+	if rearmAt, ok := e.rearmAfterTime[symbol]; ok && !rearmAt.IsZero() && time.Now().Before(rearmAt) {
+		return nil
+	}
 
 	candles := e.rollingCandles[symbol]
 	minCandles := e.MinCandlesToIgnore
@@ -392,7 +397,17 @@ func (e *LowVolumeEngine) Reset() {
 	e.pdHighs = make(map[string]float64)
 	e.pdLows = make(map[string]float64)
 	e.triggeredTrades = make(map[string]bool)
+	e.rearmAfterTime = make(map[string]time.Time)
 	e.logger.Info("LOW_VOLUME strategy engine state reset successfully")
+}
+
+// RearmAfterCancel clears the trigger lock after an unfilled entry order is cancelled at candle close,
+// allowing the symbol to re-trigger from nextCandleStart onward if price breaks the setup level again.
+func (e *LowVolumeEngine) RearmAfterCancel(symbol string, nextCandleStart time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.triggeredTrades, symbol)
+	e.rearmAfterTime[symbol] = nextCandleStart
 }
 
 // RestoreTriggeredTrade registers an already triggered trade for a symbol

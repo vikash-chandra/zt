@@ -43,6 +43,7 @@ type Settings struct {
 	EntryLimitOffsetTicks   int
 	EntryLimitMaxChaseTicks int
 	EntryLimitTimeoutSec    int
+	EntryCancelOnNextCandle bool
 	WatchlistMaxPctChange   float64
 	MaxCapitalPerTrade      float64
 
@@ -130,6 +131,11 @@ type Settings struct {
 	VBTLimitTimeoutSec          int
 	FBLimitTimeoutSec           int
 	LVLimitTimeoutSec           int
+	ES5CancelOnNextCandle       bool
+	VBCancelOnNextCandle        bool
+	VBTCancelOnNextCandle       bool
+	FBCancelOnNextCandle        bool
+	LVCancelOnNextCandle        bool
 	LVRequireIFPValidation      bool
 	VBRequireIFPValidation      bool
 	FBRequireIFPValidation      bool
@@ -342,6 +348,7 @@ func Load() (*Settings, error) {
 		EntryLimitOffsetTicks:   getEnvOrDefaultInt("ENTRY_LIMIT_OFFSET_TICKS", -2),
 		EntryLimitMaxChaseTicks: getEnvOrDefaultInt("ENTRY_LIMIT_MAX_CHASE_TICKS", 5),
 		EntryLimitTimeoutSec:    getEnvOrDefaultInt("ENTRY_LIMIT_TIMEOUT_SEC", 60),
+		EntryCancelOnNextCandle: getEnvOrDefaultBool("ENTRY_CANCEL_ON_NEXT_CANDLE", false),
 		WatchlistMaxPctChange:   getEnvOrDefaultFloat("LV_WATCHLIST_MAX_PCT_CHANGE", 100.0),
 		MaxCapitalPerTrade:      getEnvOrDefaultFloat("MAX_CAPITAL_PER_TRADE", 20000.0),
 		LVTradeEndTime:          getEnvOrDefault("LV_TRADE_END_TIME", "10:45:00"),
@@ -428,6 +435,11 @@ func Load() (*Settings, error) {
 		VBTLimitTimeoutSec:          getEnvOrDefaultInt("VBT_LIMIT_TIMEOUT_SEC", 45),
 		FBLimitTimeoutSec:           getEnvOrDefaultInt("FB_LIMIT_TIMEOUT_SEC", 45),
 		LVLimitTimeoutSec:           getEnvOrDefaultInt("LV_LIMIT_TIMEOUT_SEC", 30),
+		ES5CancelOnNextCandle:       getEnvOrDefaultBool("ES5_CANCEL_ON_NEXT_CANDLE", false),
+		VBCancelOnNextCandle:        getEnvOrDefaultBool("VB_CANCEL_ON_NEXT_CANDLE", false),
+		VBTCancelOnNextCandle:       getEnvOrDefaultBool("VBT_CANCEL_ON_NEXT_CANDLE", false),
+		FBCancelOnNextCandle:        getEnvOrDefaultBool("FB_CANCEL_ON_NEXT_CANDLE", false),
+		LVCancelOnNextCandle:        getEnvOrDefaultBool("LV_CANCEL_ON_NEXT_CANDLE", false),
 		LVRequireIFPValidation:      getEnvOrDefaultBool("LV_REQUIRE_IFP_VALIDATION", false),
 		VBRequireIFPValidation:      getEnvOrDefaultBool("VB_REQUIRE_IFP_VALIDATION", false),
 		FBRequireIFPValidation:      getEnvOrDefaultBool("FB_REQUIRE_IFP_VALIDATION", false),

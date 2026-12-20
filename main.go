@@ -129,6 +129,9 @@ func applySystemConfigsToSettings(cfg *config.Settings, sysConfigs map[string]ma
 				cfg.EntryLimitTimeoutSec = v
 			}
 		}
+		if val, exists := eq["entry_cancel_on_next_candle"]; exists {
+			cfg.EntryCancelOnNextCandle = strings.ToLower(val) == "true"
+		}
 		if val, exists := eq["risk_reward_type"]; exists && val != "" {
 			cfg.RiskRewardType = strings.ToUpper(val)
 		}
@@ -455,6 +458,21 @@ func applySystemConfigsToSettings(cfg *config.Settings, sysConfigs map[string]ma
 			if v, err := strconv.Atoi(val); err == nil && v > 0 {
 				cfg.LVLimitTimeoutSec = v
 			}
+		}
+		if val, exists := eq["es5_cancel_on_next_candle"]; exists {
+			cfg.ES5CancelOnNextCandle = strings.ToLower(val) == "true"
+		}
+		if val, exists := eq["vb_cancel_on_next_candle"]; exists {
+			cfg.VBCancelOnNextCandle = strings.ToLower(val) == "true"
+		}
+		if val, exists := eq["vbt_cancel_on_next_candle"]; exists {
+			cfg.VBTCancelOnNextCandle = strings.ToLower(val) == "true"
+		}
+		if val, exists := eq["fb_cancel_on_next_candle"]; exists {
+			cfg.FBCancelOnNextCandle = strings.ToLower(val) == "true"
+		}
+		if val, exists := eq["lv_cancel_on_next_candle"]; exists {
+			cfg.LVCancelOnNextCandle = strings.ToLower(val) == "true"
 		}
 		if val, exists := eq["es5_use_broker_sl"]; exists {
 			cfg.ES5UseBrokerSL = strings.ToLower(val) == "true"
@@ -2007,6 +2025,21 @@ func (tb *TradingBot) loadModularStrategyConfigs(cachedConfigs ...map[string]map
 		if v, err := strconv.Atoi(eqCfgMap["lv_limit_timeout_sec"]); err == nil && v > 0 {
 			tb.cfg.LVLimitTimeoutSec = v
 		}
+		if v, ok := eqCfgMap["es5_cancel_on_next_candle"]; ok {
+			tb.cfg.ES5CancelOnNextCandle = strings.ToLower(v) == "true"
+		}
+		if v, ok := eqCfgMap["vb_cancel_on_next_candle"]; ok {
+			tb.cfg.VBCancelOnNextCandle = strings.ToLower(v) == "true"
+		}
+		if v, ok := eqCfgMap["vbt_cancel_on_next_candle"]; ok {
+			tb.cfg.VBTCancelOnNextCandle = strings.ToLower(v) == "true"
+		}
+		if v, ok := eqCfgMap["fb_cancel_on_next_candle"]; ok {
+			tb.cfg.FBCancelOnNextCandle = strings.ToLower(v) == "true"
+		}
+		if v, ok := eqCfgMap["lv_cancel_on_next_candle"]; ok {
+			tb.cfg.LVCancelOnNextCandle = strings.ToLower(v) == "true"
+		}
 		if v, err := strconv.ParseFloat(eqCfgMap["es5_confirm_master_multiplier"], 64); err == nil && v > 0 {
 			tb.cfg.ES5ConfirmMasterMultiplier = v
 			for _, s := range tb.activeStrategies {
@@ -2163,6 +2196,9 @@ func (tb *TradingBot) loadModularStrategyConfigs(cachedConfigs ...map[string]map
 			if sec, err := strconv.Atoi(v); err == nil && sec > 0 {
 				tb.cfg.EntryLimitTimeoutSec = sec
 			}
+		}
+		if v, ok := eqCfgMap["entry_cancel_on_next_candle"]; ok {
+			tb.cfg.EntryCancelOnNextCandle = strings.ToLower(v) == "true"
 		}
 		if v, err := strconv.ParseFloat(eqCfgMap["sl_buffer_pct"], 64); err == nil && v >= 0 {
 			tb.cfg.SLBufferPct = v
