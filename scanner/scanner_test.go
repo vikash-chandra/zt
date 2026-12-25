@@ -187,3 +187,23 @@ func TestToDBScanResult_TimestampNormalization(t *testing.T) {
 		t.Errorf("ToDBScanResult ScanDate = %v; want 2026-09-05", dbRes.ScanDate)
 	}
 }
+
+func TestGetHighLowCalendarDays(t *testing.T) {
+	base := time.Date(2026, 12, 24, 0, 0, 0, 0, data.ISTLocation)
+	candles := []data.Candle{
+		// Older than 1 year (370 days ago) - should be excluded from 52W window
+		{Time: base.AddDate(0, 0, -370), High: 2000.0, Low: 900.0},
+		// Inside 1 year window
+		{Time: base.AddDate(0, -6, 0), High: 1500.0, Low: 1050.0},
+		// Latest candle making a new 52W High today
+		{Time: base, High: 1611.8, Low: 1220.0},
+	}
+
+	h, l := getHighLowCalendarDays(candles, base.AddDate(-1, 0, 0))
+	if h != 1611.8 {
+		t.Errorf("expected 52W high 1611.8 (including latest, excluding 370d old), got %.2f", h)
+	}
+	if l != 1050.0 {
+		t.Errorf("expected 52W low 1050.0 (excluding 370d old 900.0), got %.2f", l)
+	}
+}

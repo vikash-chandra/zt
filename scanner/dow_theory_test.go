@@ -205,3 +205,53 @@ func TestDetectSwingDoji_CIPLA_RealClose(t *testing.T) {
 		t.Errorf("expected lowerPct 68.5%%, got %.1f%%", lowerPct)
 	}
 }
+
+func TestDetectSwingDoji_EdgeCases(t *testing.T) {
+	// 1. Bullish Hammer (dominant lower wick 80%, tiny upper wick 5%) near Swing High must NOT trigger SWING_HIGH_DOJI
+	hammerAtHigh := data.Candle{
+		Open:  1494.0,
+		High:  1495.0,
+		Low:   1475.0,
+		Close: 1491.0, // Body=3 (15%), Upper=1 (5%), Lower=16 (80%), Wick=85%
+	}
+	isDoji, dojiType, _, _, _, _ := DetectSwingDoji(hammerAtHigh, 1495.0, 1400.0)
+	if isDoji || dojiType != "NONE" {
+		t.Errorf("hammer near swing high should not trigger SWING_HIGH_DOJI, got isDoji=%v type=%s", isDoji, dojiType)
+	}
+
+	// 2. Bearish Shooting Star (dominant upper wick 80%, tiny lower wick 5%) near Swing Low must NOT trigger SWING_LOW_DOJI
+	starAtLow := data.Candle{
+		Open:  1003.0,
+		High:  1020.0,
+		Low:   999.0,
+		Close: 1000.0, // Body=3 (14.3%), Upper=17 (81%), Lower=1 (4.8%), Wick=85.7%
+	}
+	isDoji2, dojiType2, _, _, _, _ := DetectSwingDoji(starAtLow, 1100.0, 1000.0)
+	if isDoji2 || dojiType2 != "NONE" {
+		t.Errorf("shooting star near swing low should not trigger SWING_LOW_DOJI, got isDoji=%v type=%s", isDoji2, dojiType2)
+	}
+
+	// 3. Doji far above Swing High (>3% overshoot) must NOT trigger SWING_HIGH_DOJI
+	farAbove := data.Candle{
+		Open:  1060.0,
+		High:  1065.0,
+		Low:   1055.0,
+		Close: 1060.5, // +6.5% above swingHigh=1000
+	}
+	isDoji3, dojiType3, _, _, _, _ := DetectSwingDoji(farAbove, 1000.0, 900.0)
+	if isDoji3 || dojiType3 != "NONE" {
+		t.Errorf("doji >3%% above swing high should not trigger, got isDoji=%v type=%s", isDoji3, dojiType3)
+	}
+
+	// 4. Tiny 1-tick flat candle (<0.2% range) must NOT trigger
+	tinyCandle := data.Candle{
+		Open:  1000.0,
+		High:  1000.5,
+		Low:   999.5,
+		Close: 1000.1, // 0.1% range
+	}
+	isDoji4, _, _, _, _, _ := DetectSwingDoji(tinyCandle, 1000.0, 900.0)
+	if isDoji4 {
+		t.Errorf("tiny <0.2%% range candle should not trigger Swing Doji")
+	}
+}

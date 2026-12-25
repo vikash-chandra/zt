@@ -71,7 +71,7 @@ func (s *QuantScanner) RunScan(ctx context.Context) ([]ScanResult, error) {
 	// Load pre-stored daily candles across all tokens in one fast SQL query
 	var dailyCandlesMap map[int64][]data.Candle
 	if s.db != nil {
-		dailyCandlesMap, _ = s.db.GetAllRecentDailyCandlesMap(ctx, 2500)
+		dailyCandlesMap, _ = s.db.GetAllRecentDailyCandlesMap(ctx, 4000)
 	}
 
 	nowIST := data.NowIST()
@@ -159,44 +159,55 @@ func (s *QuantScanner) analyzeStock(ctx context.Context, symbol string, token in
 		}
 	}
 	if len(candles) == 0 && s.db != nil {
-		candles, _ = s.db.GetRecentDailyCandlesByToken(ctx, token, 2500)
+		candles, _ = s.db.GetRecentDailyCandlesByToken(ctx, token, 4000)
 	}
 
-	// 2. If DB has fewer than 250 daily candles, seed 3-year daily history from Zerodha API (~750 trading days)
+	// 2. If DB has fewer than 250 daily candles, seed multi-year daily history (2012-present in 2000-day chunks) from Zerodha API for accurate ATH/52W levels
 	if len(candles) < 250 && s.brokerClient != nil {
-		time.Sleep(100 * time.Millisecond) // Rate limiting buffer for API historical calls
 		endTime := time.Now()
-		startTime := endTime.AddDate(-3, 0, 0)
-		hist, err := s.brokerClient.GetHistoricalData(int(token), "day", startTime, endTime, false, false)
-		if err != nil {
-			s.logger.Warn("Failed to fetch 3y daily candles from Zerodha API",
-				zap.String("symbol", symbol),
-				zap.Int64("token", token),
-				zap.Error(err),
-			)
-			startTime = endTime.AddDate(-1, 0, 0)
-			hist, err = s.brokerClient.GetHistoricalData(int(token), "day", startTime, endTime, false, false)
+		minStart := time.Date(2012, 1, 1, 0, 0, 0, 0, data.ISTLocation)
+		var fetched []data.Candle
+		chunkEnd := endTime
+		for chunkEnd.After(minStart) {
+			time.Sleep(100 * time.Millisecond) // Rate limiting buffer for API historical calls
+			chunkStart := chunkEnd.AddDate(-5, 0, 0)
+			if chunkStart.Before(minStart) {
+				chunkStart = minStart
+			}
+			hist, err := s.brokerClient.GetHistoricalData(int(token), "day", chunkStart, chunkEnd, false, false)
 			if err != nil {
-				s.logger.Warn("Failed to fetch 1y daily candles from Zerodha API",
+				s.logger.Warn("Failed to fetch daily candles chunk from Zerodha API",
 					zap.String("symbol", symbol),
 					zap.Int64("token", token),
+					zap.Time("chunk_start", chunkStart),
+					zap.Time("chunk_end", chunkEnd),
 					zap.Error(err),
 				)
+				if len(fetched) == 0 {
+					// Fallback to 1-year fetch if multi-year chunk fails
+					hist, err = s.brokerClient.GetHistoricalData(int(token), "day", endTime.AddDate(-1, 0, 0), endTime, false, false)
+				} else {
+					break
+				}
 			}
+			if err == nil && len(hist) > 0 {
+				var chunkCandles []data.Candle
+				for _, h := range hist {
+					chunkCandles = append(chunkCandles, data.Candle{
+						Token:  token,
+						Time:   data.NormalizeToIST(h.Date),
+						Open:   h.Open,
+						High:   h.High,
+						Low:    h.Low,
+						Close:  h.Close,
+						Volume: int64(h.Volume),
+					})
+				}
+				fetched = append(chunkCandles, fetched...)
+			}
+			chunkEnd = chunkStart.AddDate(0, 0, -1)
 		}
-		if err == nil && len(hist) > 0 {
-			var fetched []data.Candle
-			for _, h := range hist {
-				fetched = append(fetched, data.Candle{
-					Token:  token,
-					Time:   data.NormalizeToIST(h.Date),
-					Open:   h.Open,
-					High:   h.High,
-					Low:    h.Low,
-					Close:  h.Close,
-					Volume: int64(h.Volume),
-				})
-			}
+		if len(fetched) > 0 {
 			candles = fetched
 			if s.db != nil {
 				_ = s.db.UpsertDailyCandles(ctx, candles)
@@ -286,17 +297,18 @@ func (s *QuantScanner) analyzeStock(ctx context.Context, symbol string, token in
 		currentPrice = latest.Open
 	}
 
-	// 1. Weekly High/Low (up to 5 trading days)
-	weeklyHigh, weeklyLow := getHighLow(prevCandles, 5)
+	// Prior extremes (excluding latest) for breakout detection
+	priorWeeklyHigh, priorWeeklyLow := getHighLow(prevCandles, 5)
+	priorMonthlyHigh, priorMonthlyLow := getHighLow(prevCandles, 20)
+	oneYearCutoff := latest.Time.AddDate(-1, 0, 0)
+	priorYearlyHigh, priorYearlyLow := getHighLowCalendarDays(prevCandles, oneYearCutoff)
+	priorAllTimeHigh, priorAllTimeLow := getHighLow(prevCandles, len(prevCandles))
 
-	// 2. Monthly High/Low (up to 20 trading days)
-	monthlyHigh, monthlyLow := getHighLow(prevCandles, 20)
-
-	// 3. 52-Week / Yearly High/Low (up to 252 trading days)
-	yearlyHigh, yearlyLow := getHighLow(prevCandles, 252)
-
-	// 4. All-Time High/Low across full available history
-	allTimeHigh, allTimeLow := getHighLow(prevCandles, len(prevCandles))
+	// Displayed extremes (including today's latest candle, matching Zerodha/NSE 52W & ATH values)
+	weeklyHigh, weeklyLow := getHighLow(candles, 5)
+	monthlyHigh, monthlyLow := getHighLow(candles, 20)
+	yearlyHigh, yearlyLow := getHighLowCalendarDays(candles, oneYearCutoff)
+	allTimeHigh, allTimeLow := getHighLow(candles, len(candles))
 
 	// Distance to 52W High (%)
 	distanceToHighPct := 0.0
@@ -316,29 +328,29 @@ func (s *QuantScanner) analyzeStock(ctx context.Context, symbol string, token in
 	rangePct := calculateRangePctChange(candles, s.momentumDays)
 
 	if len(prevCandles) >= 1 {
-		// All-Time High Breakout (requires full multi-year history ≥ 200 candles and breaking ATH)
-		if allTimeHigh > 0 && len(prevCandles) >= 200 && (latest.Close >= allTimeHigh || latest.High >= allTimeHigh) {
+		// All-Time High Breakout (requires full multi-year history ≥ 200 candles and breaking prior ATH)
+		if priorAllTimeHigh > 0 && len(prevCandles) >= 200 && (latest.Close >= priorAllTimeHigh || latest.High >= priorAllTimeHigh) {
 			breakout = AllTimeHighBreak
 			direction = "BULLISH"
-		} else if allTimeLow > 0 && len(prevCandles) >= 200 && (latest.Close <= allTimeLow || latest.Low <= allTimeLow) {
+		} else if priorAllTimeLow > 0 && len(prevCandles) >= 200 && (latest.Close <= priorAllTimeLow || latest.Low <= priorAllTimeLow) {
 			breakout = AllTimeLowBreak
 			direction = "BEARISH"
-		} else if yearlyHigh > 0 && len(prevCandles) >= 20 && (latest.Close >= yearlyHigh || latest.High >= yearlyHigh) {
+		} else if priorYearlyHigh > 0 && len(prevCandles) >= 20 && (latest.Close >= priorYearlyHigh || latest.High >= priorYearlyHigh) {
 			breakout = YearlyHighBreak
 			direction = "BULLISH"
-		} else if yearlyLow > 0 && len(prevCandles) >= 20 && (latest.Close <= yearlyLow || latest.Low <= yearlyLow) {
+		} else if priorYearlyLow > 0 && len(prevCandles) >= 20 && (latest.Close <= priorYearlyLow || latest.Low <= priorYearlyLow) {
 			breakout = YearlyLowBreak
 			direction = "BEARISH"
-		} else if monthlyHigh > 0 && len(prevCandles) >= 5 && (latest.Close >= monthlyHigh || latest.High >= monthlyHigh) {
+		} else if priorMonthlyHigh > 0 && len(prevCandles) >= 5 && (latest.Close >= priorMonthlyHigh || latest.High >= priorMonthlyHigh) {
 			breakout = MonthlyHighBreak
 			direction = "BULLISH"
-		} else if monthlyLow > 0 && len(prevCandles) >= 5 && (latest.Close <= monthlyLow || latest.Low <= monthlyLow) {
+		} else if priorMonthlyLow > 0 && len(prevCandles) >= 5 && (latest.Close <= priorMonthlyLow || latest.Low <= priorMonthlyLow) {
 			breakout = MonthlyLowBreak
 			direction = "BEARISH"
-		} else if weeklyHigh > 0 && (latest.Close >= weeklyHigh || latest.High >= weeklyHigh) {
+		} else if priorWeeklyHigh > 0 && (latest.Close >= priorWeeklyHigh || latest.High >= priorWeeklyHigh) {
 			breakout = WeeklyHighBreak
 			direction = "BULLISH"
-		} else if weeklyLow > 0 && (latest.Close <= weeklyLow || latest.Low <= weeklyLow) {
+		} else if priorWeeklyLow > 0 && (latest.Close <= priorWeeklyLow || latest.Low <= priorWeeklyLow) {
 			breakout = WeeklyLowBreak
 			direction = "BEARISH"
 		} else {
@@ -417,9 +429,12 @@ func (s *QuantScanner) analyzeStock(ctx context.Context, symbol string, token in
 		volMult = math.Round((float64(vol1D)/float64(volADV))*100.0) / 100.0
 	}
 
+	// Compute Dow Theory Structural Trend, Positional Strategy Zone, Action Timing & Swing Doji before inclusion gate
+	dowRes := EvaluateDowStructure(candles, vol1D, volADV)
+
 	hasCluster := isDailyCluster || isWeeklyCluster
 	hasStrongMomentum := (direction == "BULLISH" && pct3D >= 1.5) || (direction == "BEARISH" && pct3D <= -1.5) || volMult >= 1.8
-	if !isMacro && breakout == NoBreakout && !hasStrongMomentum && !hasCluster && distanceToHighPct > 1.5 {
+	if !isMacro && breakout == NoBreakout && !hasStrongMomentum && !hasCluster && !dowRes.IsSwingDoji && distanceToHighPct > 1.5 {
 		return ScanResult{}, false
 	}
 
@@ -438,9 +453,6 @@ func (s *QuantScanner) analyzeStock(ctx context.Context, symbol string, token in
 
 	// 3. Compute Quant Decision & Confidence Score
 	quantDir, confScore, recAct := computeQuantDecision(symbol, breakout, direction, pct3D, newsSentiment, volMult, isMacro, distanceToHighPct)
-
-	// 4. Compute Dow Theory Structural Trend, Positional Strategy Zone, and Action Timing
-	dowRes := EvaluateDowStructure(candles, vol1D, volADV)
 
 	s.logger.Info("Stock analysis completed",
 		zap.String("symbol", symbol),
@@ -537,6 +549,32 @@ func getHighLow(candles []data.Candle, lookbackDays int) (float64, float64) {
 	}
 	if high < 0 || low == math.MaxFloat64 {
 		return 0.0, 0.0
+	}
+	return high, low
+}
+
+// getHighLowCalendarDays computes the High and Low across all candles on or after cutoff.
+// Falls back to the latest 252 trading-day rows if no candle timestamps match cutoff.
+func getHighLowCalendarDays(candles []data.Candle, cutoff time.Time) (float64, float64) {
+	if len(candles) == 0 {
+		return 0.0, 0.0
+	}
+	high := -1.0
+	low := math.MaxFloat64
+	matched := 0
+	for _, c := range candles {
+		if !c.Time.Before(cutoff) {
+			if c.High > high {
+				high = c.High
+			}
+			if c.Low < low {
+				low = c.Low
+			}
+			matched++
+		}
+	}
+	if matched == 0 || high < 0 || low == math.MaxFloat64 {
+		return getHighLow(candles, 252)
 	}
 	return high, low
 }

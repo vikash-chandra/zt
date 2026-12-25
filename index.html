@@ -18905,8 +18905,8 @@
                 if (item.symbol !== 'NIFTY 50' && item.symbol !== 'GOLD' && item.symbol !== 'CRUDEOIL') {
                     if (item.direction === 'BULLISH') bullCount++;
                     if (item.direction === 'BEARISH') bearCount++;
-                    if (item.breakout_type === 'YEARLY_HIGH_BREAK' || (item.distance_to_high_pct <= 0 && item.yearly_high > 0)) yHighCount++;
-                    if (item.breakout_type === 'YEARLY_LOW_BREAK') yLowCount++;
+                    if (item.breakout_type === 'YEARLY_HIGH_BREAK' || item.breakout_type === 'ALL_TIME_HIGH_BREAK' || (item.distance_to_high_pct <= 0 && item.yearly_high > 0)) yHighCount++;
+                    if (item.breakout_type === 'YEARLY_LOW_BREAK' || item.breakout_type === 'ALL_TIME_LOW_BREAK') yLowCount++;
                     if (item.breakout_type === 'ALL_TIME_HIGH_BREAK') athCount++;
                     if (item.breakout_type === 'ALL_TIME_LOW_BREAK') atlCount++;
                 }

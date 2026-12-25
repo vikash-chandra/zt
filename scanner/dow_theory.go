@@ -440,18 +440,25 @@ func DetectSwingDoji(c data.Candle, swingHigh, swingLow float64) (isDoji bool, d
 	lowerWickPct = math.Round((lowerWick/cRange)*1000.0) / 10.0
 	bodyPct := math.Round((body/cRange)*1000.0) / 10.0
 
+	// Require meaningful intraday range (>= 0.2% of price) so flat 1-tick candles are not flagged as Dojis
+	refPrice := math.Max(c.Close, c.Open)
+	if refPrice <= 0 || cRange/refPrice < 0.002 {
+		return false, "NONE", wickPct, upperWickPct, lowerWickPct, ""
+	}
+
 	// Doji threshold: body <= 25% of total range (i.e. wick >= 75%)
 	isCandleDoji := bodyPct <= 25.0
 
-	// Tolerance buffer for swing extreme proximity (0.75% threshold)
+	// Tolerance buffer for swing extreme proximity (-0.75% to +3.0% around swing pivot)
 	const proximityTolerancePct = 0.75
+	const overshootCapPct = 3.0
 
 	// 1. Check Swing High Rejection
-	// Candle is at swing high if High >= swingHigh * (1 - tolerance) or forming a new peak
-	isAtSwingHigh := swingHigh > 0 && (c.High >= swingHigh*(1.0-proximityTolerancePct/100.0) || c.High >= swingHigh)
+	// Candle is at/near swing high if High is within [-0.75%, +3.0%] of swingHigh
+	isAtSwingHigh := swingHigh > 0 && c.High >= swingHigh*(1.0-proximityTolerancePct/100.0) && c.High <= swingHigh*(1.0+overshootCapPct/100.0)
 	if isCandleDoji && isAtSwingHigh {
-		// Gravestone / Shooting Star (dominant upper wick >= 40%) or Long-Legged Doji (wick >= 80%)
-		if upperWickPct >= 40.0 || wickPct >= 80.0 {
+		// Gravestone / Shooting Star (dominant upper wick >= 40%) or balanced Long-Legged Doji (wick >= 80% with >= 25% upper wick)
+		if upperWickPct >= 40.0 || (wickPct >= 80.0 && upperWickPct >= 25.0) {
 			var candleName string
 			if upperWickPct >= 55.0 && lowerWickPct <= 15.0 {
 				candleName = "Shooting Star / Gravestone Doji"
@@ -466,11 +473,11 @@ func DetectSwingDoji(c data.Candle, swingHigh, swingLow float64) (isDoji bool, d
 	}
 
 	// 2. Check Swing Low Rejection
-	// Candle is at swing low if Low <= swingLow * (1 + tolerance) or forming a new trough
-	isAtSwingLow := swingLow > 0 && (c.Low <= swingLow*(1.0+proximityTolerancePct/100.0) || c.Low <= swingLow)
+	// Candle is at/near swing low if Low is within [-3.0%, +0.75%] of swingLow
+	isAtSwingLow := swingLow > 0 && c.Low <= swingLow*(1.0+proximityTolerancePct/100.0) && c.Low >= swingLow*(1.0-overshootCapPct/100.0)
 	if isCandleDoji && isAtSwingLow {
-		// Hammer / Dragonfly (dominant lower wick >= 40%) or Long-Legged Doji (wick >= 80%)
-		if lowerWickPct >= 40.0 || wickPct >= 80.0 {
+		// Hammer / Dragonfly (dominant lower wick >= 40%) or balanced Long-Legged Doji (wick >= 80% with >= 25% lower wick)
+		if lowerWickPct >= 40.0 || (wickPct >= 80.0 && lowerWickPct >= 25.0) {
 			var candleName string
 			if lowerWickPct >= 55.0 && upperWickPct <= 15.0 {
 				candleName = "Hammer / Dragonfly Doji"
