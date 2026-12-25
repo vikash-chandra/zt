@@ -16254,7 +16254,8 @@
 
             try {
                 // 1. Fetch Candles with full URL encoding, timeframe, optional target date, and custom EMA periods
-                let candleUrl = `/api/candles?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(activeTf)}&limit=${activeTf === '1m' ? 1000 : 500}`;
+                const limit = activeTf === '1m' ? 1500 : 500;
+                let candleUrl = `/api/candles?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(activeTf)}&limit=${limit}`;
                 if (reqDate) {
                     candleUrl += `&date=${encodeURIComponent(reqDate)}`;
                 }
