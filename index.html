@@ -8027,11 +8027,11 @@
                                     <input id="gann-lines-count" type="number" min="1" max="50" value="20"
                                         onchange="onGannLineCountChange(this.value)"
                                         title="Lines above & below current price (1–50)"
-                                        style="width: 38px; background: rgba(0,0,0,0.25); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 3px; font-size: 0.65rem; font-weight: 700; text-align: center; padding: 1px 2px; outline: none;" />
+                                        style="width: 40px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 3px; font-size: 0.688rem; font-weight: 700; text-align: center; padding: 1px 3px; outline: none;" />
                                 </div>
                                 <button id="view-round100-btn" onclick="toggleRound100Overlay()"
-                                    style="display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.688rem; padding: 0.15rem 0.5rem; border-radius: 4px; background: rgba(15, 23, 42, 0.25); color: var(--text-primary); border: 1px solid var(--border-color); font-weight: 700; cursor: pointer; outline: none; white-space: nowrap;"
-                                    title="Toggle 100-Multiple Dark Black Levels (Indices Only)">⬛ 100s</button>
+                                    style="display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.688rem; padding: 0.15rem 0.5rem; border-radius: 4px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color); font-weight: 700; cursor: pointer; outline: none; white-space: nowrap;"
+                                    title="Toggle 100-Multiple Levels (Indices Only)">⬛ 100s</button>
                                 <div class="drawing-toolbar-group"
                                     style="display: inline-flex; align-items: center; gap: 0.2rem; background: rgba(255,255,255,0.03); padding: 1px 4px; border-radius: 4px; border: 1px solid var(--border-color);">
                                     <button type="button" id="draw-trend-btn" onclick="setDrawingTool('trend')"
@@ -13743,6 +13743,28 @@
             }
         }
 
+        function extractKiteRequestToken(rawInput) {
+            const raw = (rawInput || '').trim();
+            if (!raw) return '';
+            // 1. Parse full redirect URL (e.g. http://127.0.0.1:8080/callback?status=success&request_token=...)
+            if (raw.includes('request_token=')) {
+                try {
+                    const u = new URL(raw.startsWith('http') ? raw : ('http://localhost/' + raw.replace(/^\/+/, '')));
+                    const rt = u.searchParams.get('request_token');
+                    if (rt && rt.trim()) return rt.trim();
+                } catch (_) {}
+                const m = raw.match(/[?&]request_token=([^&\s]+)/i);
+                if (m && m[1]) return decodeURIComponent(m[1]).trim();
+            }
+            // 2. Fallback: strip any legacy colon prefix (e.g. vj:vridhi:token)
+            if (raw.includes(':')) {
+                const parts = raw.split(':');
+                const last = parts[parts.length - 1].trim();
+                if (last.length >= 16) return last;
+            }
+            return raw;
+        }
+
         async function updateKiteRequestToken() {
             const input = document.getElementById('kite-request-token-input');
             const statusEl = document.getElementById('kite-token-status-banner');
@@ -13756,9 +13778,10 @@
                 statusEl.innerText = msg;
             };
 
-            if (!input || !input.value.trim()) {
-                showNotification("Please enter a request token", true, 4000);
-                setTokenStatus("⚠️ Please enter a request token.", true);
+            const parsedToken = extractKiteRequestToken(input ? input.value : '');
+            if (!parsedToken) {
+                showNotification("Please paste the Zerodha redirect URL or request_token", true, 4000);
+                setTokenStatus("⚠️ Please paste the Zerodha redirect URL or request_token.", true);
                 return;
             }
 
@@ -13770,7 +13793,7 @@
                 const response = await fetch('/api/config/access-token', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ request_token: input.value.trim() })
+                    body: JSON.stringify({ request_token: parsedToken })
                 });
 
                 const text = await response.text();
@@ -16326,6 +16349,8 @@
                     }
                     if (window._round100Enabled && typeof refreshRound100Overlay === 'function') {
                         refreshRound100Overlay(symbol);
+                    } else if (typeof clearRound100PriceLines === 'function') {
+                        clearRound100PriceLines();
                     }
                 }
                 if (volumeSeries) volumeSeries.setData(vData);
@@ -16619,7 +16644,7 @@
                     const optLegends = document.getElementById('chart-options-legends');
                     if (optLegends && isIndexSymbol(symbol)) optLegends.style.display = 'flex';
                     try {
-                        let stUrl = `/api/options/supertrends?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(activeTf)}`;
+                        let stUrl = `/api/options/supertrends?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(activeTf)}&limit=${limit}`;
                         if (reqDate) stUrl += `&date=${encodeURIComponent(reqDate)}`;
                         if (chartEmaConfig) {
                             stUrl += `&ema_fast=${chartEmaConfig.fast || 10}&ema_slow=${chartEmaConfig.mid || 20}&ema_89=${chartEmaConfig.slow || 89}&ema_200=${chartEmaConfig.long1 || 200}&ema_300=${chartEmaConfig.long2 || 300}`;
@@ -16794,12 +16819,11 @@
                 contentPane.classList.add('active');
             }
 
-            // Apply configured default timeframe for the active tab (and active sub-tab)
-            const tfKey = (tabName === 'options-bot')
-                ? ('options-bot:' + (window.activeOptionsTradeSubTab || 'st'))
-                : tabName;
-            const desiredTf = getDefaultTimeframe(tfKey);
+            // Preserve current chart timeframe & graph across panel tab switches until a symbol is clicked;
+            // only apply sub-tab default timeframe when switching to options-bot.
             if (tabName === 'options-bot') {
+                const tfKey = 'options-bot:' + (window.activeOptionsTradeSubTab || 'st');
+                const desiredTf = getDefaultTimeframe(tfKey);
                 if (desiredTf) {
                     currentStockTimeframe = desiredTf;
                     if (typeof updateTimeframeButtons === 'function') updateTimeframeButtons(desiredTf);
@@ -16808,8 +16832,6 @@
                     const insBtn = document.getElementById('insights-btn-tf');
                     if (insBtn) insBtn.innerText = desiredTf;
                 }
-            } else if (desiredTf && currentStockTimeframe !== desiredTf && typeof setChartTimeframe === 'function') {
-                setChartTimeframe(desiredTf);
             }
 
             if (tabName === 'options-bot') {
@@ -20778,6 +20800,13 @@
             if (candleSeries) {
                 candleSeries.priceScale().applyOptions({ autoScale: true });
                 candleSeries.setData(candles);
+                if (lastCandle && lastCandle.close > 0) window._lastOptionsSpotPrice = lastCandle.close;
+                if (window._round100Enabled && typeof refreshRound100Overlay === 'function') {
+                    window._lastRound100Key = '';
+                    refreshRound100Overlay(index);
+                } else if (typeof clearRound100PriceLines === 'function') {
+                    clearRound100PriceLines();
+                }
             }
             if (volumeSeries) volumeSeries.setData(vData);
 
@@ -31821,18 +31850,19 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                 </div>
                                 <p style="font-size:0.813rem; color:var(--text-secondary); margin:0; line-height:1.5;">
                                     Zerodha daily login authentication can be updated anytime 24/7 (no morning time
-                                    restrictions). Login to Kite Connect, copy the generated <code
-                                        style="color:var(--color-accent); font-weight:700;">request_token</code> from
-                                    your browser redirect URL, and paste it below.
+                                    restrictions). Login to Kite Connect, copy the <strong>complete redirect URL</strong>
+                                    (e.g. <code style="color:var(--color-accent); font-weight:700;">http://127.0.0.1:8080/callback?status=success&amp;request_token=...</code>)
+                                    or the <code style="color:var(--color-accent); font-weight:700;">request_token</code>, and paste it below.
                                 </p>
 
                                 <div style="display:flex; flex-direction:column; gap:8px; margin-top:6px;">
                                     <span class="row-label"
-                                        style="font-size:0.75rem; text-transform:uppercase; color:var(--text-muted); font-weight:700;">Kite
-                                        Request Token</span>
+                                        style="font-size:0.75rem; text-transform:uppercase; color:var(--text-muted); font-weight:700;">Zerodha
+                                        Redirect URL or Request Token</span>
                                     <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-                                        <input type="password" id="kite-request-token-input" class="kite-input"
-                                            placeholder="Paste 32-character request_token..."
+                                        <input type="text" id="kite-request-token-input" class="kite-input"
+                                            autocomplete="off" spellcheck="false"
+                                            placeholder="Paste full redirect URL or 32-char request_token..."
                                             style="flex:1; min-width:200px; text-align:left; font-family:monospace; padding:8px 12px;">
                                         <button id="btn-exchange-kite-token" class="btn" onclick="updateKiteRequestToken()"
                                             style="background:var(--color-accent); color:white; font-weight:700; padding:8px 20px; border-radius:6px; border:none; cursor:pointer; font-size:0.813rem; display:flex; align-items:center; gap:6px; white-space:nowrap; box-shadow:0 2px 8px rgba(79,70,229,0.35);">
@@ -32572,13 +32602,29 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                     });
                 }
                 if (strip) {
-                    const rTxt = (d.buy_targets || []).map(t => `${t.label}:${t.price}`).join(' · ');
-                    const sTxt = (d.sell_targets || []).map(t => `${t.label}:${t.price}`).join(' · ');
+                    const buyArr = d.buy_targets || [];
+                    const sellArr = d.sell_targets || [];
+                    const rTxt = buyArr.map(t => `${t.label}:${t.price}`).join(' · ');
+                    const sTxt = sellArr.map(t => `${t.label}:${t.price}`).join(' · ');
+                    const r1Short = buyArr.length ? `${buyArr[0].label}:${buyArr[0].price}` : '--';
+                    const s1Short = sellArr.length ? `${sellArr[0].label}:${sellArr[0].price}` : '--';
                     const dateLabel = ctx && ctx.dateTag ? ` · ${ctx.dateTag}` : '';
-                    strip.innerHTML = `<strong style="color:#10b981;">📐 Gann Sq9 (${d.symbol}${dateLabel})</strong>
-                    <span>Price: <b>${d.reference_price}</b> (±${count})</span>
-                    <span style="color:#86efac;">▲ ${rTxt}</span>
-                    <span style="color:#fdba74;">▼ ${sTxt}</span>`;
+                    const isExpanded = !!window._gannStripExpanded;
+                    strip.innerHTML = `<div style="display:flex; align-items:center; justify-content:space-between; width:100%; gap:0.5rem; flex-wrap:wrap;">
+                        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                            <strong style="color:#10b981;">📐 Gann Sq9 (${d.symbol}${dateLabel})</strong>
+                            <span>Price: <b>${d.reference_price}</b> (±${count})</span>
+                            ${!isExpanded ? `<span style="color:#86efac;">▲ ${r1Short}</span><span style="color:#fdba74;">▼ ${s1Short}</span>` : ''}
+                        </div>
+                        <button type="button" onclick="toggleGannStripExpand()"
+                            style="background:var(--bg-surface); color:var(--text-primary); border:1px solid var(--border-color); border-radius:4px; padding:1px 6px; font-size:0.65rem; font-weight:700; cursor:pointer;">
+                            ${isExpanded ? 'Collapse ▲' : `Expand All (±${count}) ▾`}
+                        </button>
+                    </div>
+                    ${isExpanded ? `<div style="display:flex; flex-direction:column; gap:2px; width:100%; padding-top:4px; border-top:1px solid rgba(16,185,129,0.2);">
+                        <span style="color:#86efac;">▲ ${rTxt}</span>
+                        <span style="color:#fdba74;">▼ ${sTxt}</span>
+                    </div>` : ''}`;
                     strip.style.display = 'flex';
                 }
             } catch (e) {
@@ -32589,7 +32635,17 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
             }
         }
 
-        // ==================== Index 100-Multiple Dark Black Levels Overlay ====================
+        window._gannStripExpanded = false;
+        function toggleGannStripExpand() {
+            window._gannStripExpanded = !window._gannStripExpanded;
+            const sym = activeSymbol || window.currentOptionsIndex || 'NIFTY 50';
+            if (window._gannOverlayEnabled) {
+                window._lastGannKey = '';
+                refreshGannOverlay(sym);
+            }
+        }
+
+        // ==================== Index 100-Multiple Levels Overlay ====================
         window._round100Enabled = localStorage.getItem('round100_overlay_enabled') === '1';
         window._round100PriceLines = [];
         window._lastRound100Key = '';
@@ -32597,9 +32653,9 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
         function updateRound100ButtonUI() {
             const btn = document.getElementById('view-round100-btn');
             if (!btn) return;
-            btn.style.background = window._round100Enabled ? '#000000' : 'rgba(15, 23, 42, 0.25)';
-            btn.style.color = window._round100Enabled ? '#ffffff' : 'var(--text-primary)';
-            btn.style.borderColor = window._round100Enabled ? '#334155' : 'var(--border-color)';
+            btn.style.background = window._round100Enabled ? '#1e293b' : 'var(--bg-surface)';
+            btn.style.color = window._round100Enabled ? '#38bdf8' : 'var(--text-primary)';
+            btn.style.borderColor = window._round100Enabled ? '#38bdf8' : 'var(--border-color)';
         }
         updateRound100ButtonUI();
 
@@ -32626,7 +32682,11 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
         }
 
         function refreshRound100Overlay(symbol) {
-            if (!window._round100Enabled || !symbol) return;
+            if (!window._round100Enabled || !symbol) {
+                clearRound100PriceLines();
+                window._lastRound100Key = '';
+                return;
+            }
             if (typeof isIndexSymbol === 'function' && !isIndexSymbol(symbol)) {
                 clearRound100PriceLines();
                 window._lastRound100Key = '';
@@ -32641,6 +32701,8 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
             } else if (typeof chartCandlesMap !== 'undefined' && chartCandlesMap.size > 0) {
                 const lastC = Array.from(chartCandlesMap.values()).pop();
                 if (lastC && lastC.close > 0) centerPrice = lastC.close;
+            } else if (window._lastOptionsSpotPrice > 0) {
+                centerPrice = window._lastOptionsSpotPrice;
             }
             if (centerPrice <= 0) return;
 

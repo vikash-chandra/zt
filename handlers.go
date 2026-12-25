@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"sort"
@@ -1877,6 +1878,43 @@ var (
 	tokenExchangeMutex sync.Mutex
 )
 
+// extractRequestToken extracts the clean 32-char Zerodha request_token from a full redirect URL,
+// a raw token, or a legacy colon-prefixed token string.
+func extractRequestToken(raw, configuredPrefix string) string {
+	token := strings.TrimSpace(raw)
+	if token == "" {
+		return ""
+	}
+	if strings.Contains(token, "request_token=") {
+		parseTarget := token
+		if !strings.HasPrefix(strings.ToLower(parseTarget), "http://") && !strings.HasPrefix(strings.ToLower(parseTarget), "https://") {
+			parseTarget = "http://localhost/" + strings.TrimLeft(parseTarget, "/")
+		}
+		if u, err := url.Parse(parseTarget); err == nil {
+			if rt := strings.TrimSpace(u.Query().Get("request_token")); rt != "" {
+				return rt
+			}
+		}
+	}
+	prefix := strings.TrimSpace(configuredPrefix)
+	if prefix != "" && strings.HasPrefix(token, prefix) {
+		token = strings.TrimPrefix(token, prefix)
+	}
+	for _, p := range []string{"vj:vridhi:", "vj:zt-ut:", "vcj:vridhi-token:", "vcj:zt-token:"} {
+		if strings.HasPrefix(token, p) {
+			token = strings.TrimPrefix(token, p)
+			break
+		}
+	}
+	if idx := strings.LastIndex(token, ":"); idx != -1 && idx < len(token)-1 {
+		potentialToken := strings.TrimSpace(token[idx+1:])
+		if len(potentialToken) >= 16 && !strings.Contains(potentialToken, " ") {
+			token = potentialToken
+		}
+	}
+	return strings.TrimSpace(token)
+}
+
 // handleConfigAccessToken handles updating the KITE_ACCESS_TOKEN from the UI
 func (tb *TradingBot) handleConfigAccessToken(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -1892,30 +1930,7 @@ func (tb *TradingBot) handleConfigAccessToken(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	requestToken := strings.TrimSpace(req.RequestToken)
-	prefix := strings.TrimSpace(tb.cfg.TokenPrefix)
-	if prefix != "" && strings.HasPrefix(requestToken, prefix) {
-		requestToken = strings.TrimPrefix(requestToken, prefix)
-	}
-
-	// Dynamic prefix cleanup: handle legacy and common prefixes seamlessly
-	// (e.g. "vj:vridhi:", "vj:zt-ut:", "vcj:vridhi-token:", "vcj:zt-token:")
-	for _, p := range []string{"vj:vridhi:", "vj:zt-ut:", "vcj:vridhi-token:", "vcj:zt-token:"} {
-		if strings.HasPrefix(requestToken, p) {
-			requestToken = strings.TrimPrefix(requestToken, p)
-			break
-		}
-	}
-
-	// Fallback for arbitrary custom prefixes with colons (e.g. "myprefix:token")
-	if idx := strings.LastIndex(requestToken, ":"); idx != -1 && idx < len(requestToken)-1 {
-		potentialToken := strings.TrimSpace(requestToken[idx+1:])
-		// Zerodha request tokens are standard alphanumeric strings without spaces
-		if len(potentialToken) >= 16 && !strings.Contains(potentialToken, " ") {
-			requestToken = potentialToken
-		}
-	}
-	requestToken = strings.TrimSpace(requestToken)
+	requestToken := extractRequestToken(req.RequestToken, tb.cfg.TokenPrefix)
 
 	if requestToken == "" {
 		http.Error(w, "Request token cannot be empty", http.StatusBadRequest)
