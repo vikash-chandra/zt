@@ -602,6 +602,9 @@ func applySystemConfigsToSettings(cfg *config.Settings, sysConfigs map[string]ma
 		if val, exists := sys["restart_allowed_after"]; exists && val != "" {
 			cfg.RestartAllowedAfter = data.NormalizeTimeHHMMSS(val)
 		}
+		if val, exists := sys["candle_market_close_time"]; exists && val != "" {
+			data.SetCandleMarketCloseTime(val)
+		}
 	}
 
 	// 5. OPTIONS
@@ -2456,6 +2459,9 @@ func (tb *TradingBot) loadModularStrategyConfigs(cachedConfigs ...map[string]map
 		}
 		if v, ok := sysMap["restart_allowed_after"]; ok && v != "" {
 			tb.cfg.RestartAllowedAfter = data.NormalizeTimeHHMMSS(v)
+		}
+		if v, ok := sysMap["candle_market_close_time"]; ok && v != "" {
+			data.SetCandleMarketCloseTime(v)
 		}
 	}
 

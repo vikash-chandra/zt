@@ -4094,7 +4094,9 @@ func (tb *TradingBot) handleOptionsSuperTrends(w http.ResponseWriter, r *http.Re
 	}
 
 	nowIST := time.Now().In(data.ISTLocation)
-	isMarketHours := (nowIST.Hour() > 9 || (nowIST.Hour() == 9 && nowIST.Minute() >= 15)) && (nowIST.Hour() < 15 || (nowIST.Hour() == 15 && nowIST.Minute() <= 35))
+	closeHHMM := data.GetCandleMarketCloseHHMM()
+	nowHHMM := nowIST.Hour()*100 + nowIST.Minute()
+	isMarketHours := nowHHMM >= 915 && nowHHMM <= closeHHMM
 
 	var candles []data.Candle
 	var err error
@@ -4324,6 +4326,21 @@ func (tb *TradingBot) handleOptionsSuperTrends(w http.ResponseWriter, r *http.Re
 		return fmt.Sprintf("%04d-%02d-%02d %02d:%02d", tIST.Year(), tIST.Month(), tIST.Day(), tIST.Hour(), flooredMin)
 	}
 
+	// Build candle key index & per-day last candle lookup so post-close exits (e.g. 15:43 EOD) map to the day's last candle
+	candleKeySet := make(map[string]bool, len(candles))
+	lastCandleKeyByDate := make(map[string]string)
+	lastCandleTimeByDate := make(map[string]time.Time)
+	for _, c := range candles {
+		cIST := data.NormalizeToIST(c.Time)
+		cKey := formatKey(cIST)
+		cDate := cIST.Format("2006-01-02")
+		candleKeySet[cKey] = true
+		if prevT, ok := lastCandleTimeByDate[cDate]; !ok || cIST.After(prevT) {
+			lastCandleTimeByDate[cDate] = cIST
+			lastCandleKeyByDate[cDate] = cKey
+		}
+	}
+
 	for _, tr := range optTrades {
 		match := false
 		if isOptionContract {
@@ -4371,6 +4388,12 @@ func (tb *TradingBot) handleOptionsSuperTrends(w http.ResponseWriter, r *http.Re
 				if !exitTime.IsZero() {
 					exitTimeIST := data.NormalizeToIST(exitTime)
 					exitKey := formatKey(exitTimeIST)
+					if !candleKeySet[exitKey] {
+						exitDate := exitTimeIST.Format("2006-01-02")
+						if lastT, hasDay := lastCandleTimeByDate[exitDate]; hasDay && exitTimeIST.After(lastT) {
+							exitKey = lastCandleKeyByDate[exitDate]
+						}
+					}
 					statusUpper := strings.ToUpper(tr.Status)
 					if exitTimeIST.Hour() == 15 && exitTimeIST.Minute() >= 14 {
 						exitTradeMap[exitKey] = "EXIT_EOD"

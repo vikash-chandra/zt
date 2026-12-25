@@ -16559,7 +16559,15 @@
 
                 const markersMap = new Map(); // candleTime -> combined marker object
                 if (symbolTrades.length > 0 && cData.length > 0) {
+                    const lastCandleByDay = new Map();
+                    cData.forEach(c => {
+                        const dStr = new Date(c.time * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+                        const prevC = lastCandleByDay.get(dStr);
+                        if (!prevC || c.time > prevC.time) lastCandleByDay.set(dStr, c);
+                    });
+
                     symbolTrades.forEach(tr => {
+                        const isLiveTrade = (tr.status || '').toUpperCase() === 'LIVE' || !tr.exit_time;
                         const rawExit = tr.exit_time || tr.created_at;
                         const exitMs = (rawExit < 1e11) ? rawExit * 1000 : rawExit;
                         let entryMs = tr.entry_time ? ((tr.entry_time < 1e11) ? tr.entry_time * 1000 : tr.entry_time) : exitMs - ((tr.time_held_minutes || 0) * 60 * 1000);
@@ -16578,8 +16586,17 @@
                             if (!entryCandleTime && entrySec >= c.time && entrySec < nextTime) {
                                 entryCandleTime = c.time;
                             }
-                            if (!exitCandleTime && exitSec >= c.time && exitSec < nextTime) {
+                            if (!isLiveTrade && !exitCandleTime && exitSec >= c.time && exitSec < nextTime) {
                                 exitCandleTime = c.time;
+                            }
+                        }
+
+                        // If exit_time is greater than the day's last candle (e.g., EOD square-off), attach to that day's last candle
+                        if (!isLiveTrade && !exitCandleTime && exitSec > 0) {
+                            const exitDateStr = new Date(exitMs).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+                            const dayLast = lastCandleByDay.get(exitDateStr);
+                            if (dayLast && exitSec >= dayLast.time) {
+                                exitCandleTime = dayLast.time;
                             }
                         }
 
@@ -16591,7 +16608,7 @@
                                 if (diff < minDiff) { minDiff = diff; entryCandleTime = c.time; }
                             });
                         }
-                        if (!exitCandleTime && exitSec > 0) {
+                        if (!isLiveTrade && !exitCandleTime && exitSec > 0) {
                             let minDiff = 999999;
                             cData.forEach(c => {
                                 const diff = Math.abs(exitSec - c.time);
@@ -16602,7 +16619,7 @@
                         const isBuy = tr.side === 'BUY';
                         const pnlStr = (tr.pnl !== undefined && tr.pnl !== null) ? `${tr.pnl >= 0 ? '+' : ''}${tr.pnl.toFixed(2)}` : '';
 
-                        if (entryCandleTime && exitCandleTime && entryCandleTime === exitCandleTime) {
+                        if (!isLiveTrade && entryCandleTime && exitCandleTime && entryCandleTime === exitCandleTime) {
                             // Same candle entry & exit: Combine into single clear marker
                             const entryPriceStr = tr.entry_price ? tr.entry_price.toFixed(2) : '';
                             const exitPriceStr = tr.exit_price ? tr.exit_price.toFixed(2) : '';
@@ -16614,7 +16631,7 @@
                                 text: `${isBuy ? 'BUY' : 'SELL'} @ ${entryPriceStr} (Exit @ ${exitPriceStr}, INR ${pnlStr})`
                             });
                         } else {
-                            // Entry Marker
+                            // Entry Marker (always shown for both LIVE and closed trades)
                             if (entryCandleTime && !markersMap.has(entryCandleTime)) {
                                 markersMap.set(entryCandleTime, {
                                     time: entryCandleTime,
@@ -16624,14 +16641,15 @@
                                     text: `${isBuy ? 'BUY' : 'SELL'} @ ${tr.entry_price ? tr.entry_price.toFixed(2) : ''}`
                                 });
                             }
-                            // Exit Marker (if exit price exists)
-                            if (exitCandleTime && tr.exit_price > 0 && !markersMap.has(exitCandleTime)) {
+                            // Exit Marker (shown only when trade is closed/ended)
+                            if (!isLiveTrade && exitCandleTime && !markersMap.has(exitCandleTime)) {
+                                const exitTxt = tr.exit_price > 0 ? tr.exit_price.toFixed(2) : 'CLOSED';
                                 markersMap.set(exitCandleTime, {
                                     time: exitCandleTime,
                                     position: isBuy ? 'aboveBar' : 'belowBar',
                                     color: '#a855f7',
                                     shape: isBuy ? 'arrowDown' : 'arrowUp',
-                                    text: `EXIT @ ${tr.exit_price.toFixed(2)} (INR ${pnlStr})`
+                                    text: `EXIT @ ${exitTxt} (INR ${pnlStr})`
                                 });
                             }
                         }
@@ -26634,6 +26652,9 @@
             if (endInput) endInput.value = eVal;
             const endInputSel = document.getElementById('sel-broad-agg-end');
             if (endInputSel) endInputSel.value = eVal;
+
+            const candleCloseInput = document.getElementById('sys-candle-close-input');
+            if (candleCloseInput) candleCloseInput.value = sysMap['candle_market_close_time'] || '15:45:00';
         }
 
         function collectSystemControlsSettings() {
@@ -26652,6 +26673,10 @@
             const endInput = document.getElementById('sys-broad-agg-end-input') || document.getElementById('sel-broad-agg-end');
             if (endInput) {
                 sys['morning_broad_agg_end'] = endInput.value.trim() || '09:45:00';
+            }
+            const candleCloseInput = document.getElementById('sys-candle-close-input');
+            if (candleCloseInput) {
+                sys['candle_market_close_time'] = candleCloseInput.value.trim() || '15:45:00';
             }
         }
 
@@ -31732,6 +31757,19 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                         <input type="text" id="sys-broad-agg-end-input" class="kite-input"
                                             style="width:110px; text-align:center; font-family:'JetBrains Mono', monospace;"
                                             value="09:45:00" placeholder="09:45:00">
+                                    </div>
+                                </div>
+
+                                <div class="kite-form-row">
+                                    <div class="row-text">
+                                        <span class="row-label">Market Candle Close Time (IST)</span>
+                                        <span class="row-subtext">Record &amp; display chart candles until this time
+                                            (HH:MM:SS, default 15:45:00)</span>
+                                    </div>
+                                    <div style="display:flex; align-items:center; gap:6px;">
+                                        <input type="text" id="sys-candle-close-input" class="kite-input"
+                                            style="width:110px; text-align:center; font-family:'JetBrains Mono', monospace;"
+                                            value="15:45:00" placeholder="15:45:00">
                                     </div>
                                 </div>
                             </div>

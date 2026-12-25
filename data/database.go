@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "github.com/lib/pq"
@@ -1039,6 +1040,7 @@ func (d *Database) InitSchema() error {
 		{"QUANT_SCANNER", "cluster_weekly_enabled", "true", "Enable Weekly Cluster Detection"},
 		{"SYSTEM", "restart_allowed_before", "09:15:00", "Pre-market cutoff for UI bot restarts (IST)"},
 		{"SYSTEM", "restart_allowed_after", "15:45:00", "Post-market cutoff for UI bot restarts (IST)"},
+		{"SYSTEM", "candle_market_close_time", "15:45:00", "Market candle recording & chart cutoff time (IST)"},
 		{"SYSTEM", "morning_broad_agg_start", "09:15:00", "Start time for broad F&O tick aggregation (IST)"},
 		{"SYSTEM", "morning_broad_agg_end", "09:45:00", "End time for broad F&O tick aggregation & lean transition (IST)"},
 		{"SYSTEM", "broad_subscribe", "true", "Enable broad F&O morning tick aggregation"},
@@ -1335,14 +1337,43 @@ func normalizeCandleTime(t time.Time) time.Time {
 	return NormalizeToIST(t)
 }
 
-// IsMarketHoursCandle returns true if the candle timestamp (in IST) is strictly within trading hours [09:15, 15:30)
+var candleMarketCloseHHMM atomic.Int32
+
+func init() {
+	candleMarketCloseHHMM.Store(1545)
+}
+
+// SetCandleMarketCloseTime updates the configurable market candle cutoff time (HH:MM or HH:MM:SS, default 15:45:00).
+func SetCandleMarketCloseTime(hhmmss string) {
+	sec := ParseTimeToSeconds(strings.TrimSpace(hhmmss))
+	if sec <= 0 {
+		return
+	}
+	h := sec / 3600
+	m := (sec % 3600) / 60
+	hhmm := int32(h*100 + m)
+	if hhmm >= 915 && hhmm <= 2359 {
+		candleMarketCloseHHMM.Store(hhmm)
+	}
+}
+
+// GetCandleMarketCloseHHMM returns the configured market candle cutoff in HHMM integer format (default 1545).
+func GetCandleMarketCloseHHMM() int {
+	v := int(candleMarketCloseHHMM.Load())
+	if v < 915 {
+		return 1545
+	}
+	return v
+}
+
+// IsMarketHoursCandle returns true if the candle timestamp (in IST) is strictly within configured trading hours [09:15, closeHHMM)
 func IsMarketHoursCandle(t time.Time) bool {
 	tIST := normalizeCandleTime(t).In(ISTLocation)
 	h, m := tIST.Hour(), tIST.Minute()
 	timeNum := h*100 + m
 
-	// Strictly ignore any candle before 09:15 AM (< 0915) and at/after 03:30 PM (>= 1530)
-	return timeNum >= 915 && timeNum < 1530
+	// Strictly ignore any candle before 09:15 AM (< 0915) and at/after configured candle close (default 15:45 IST)
+	return timeNum >= 915 && timeNum < GetCandleMarketCloseHHMM()
 }
 
 // GetCandlesForDay gets candles for a token since start of day
