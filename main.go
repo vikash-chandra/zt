@@ -801,6 +801,7 @@ type TradingBot struct {
 	footprintScanner                   *scanner.FootprintScanner
 	volumeSurgeScanner                 *scanner.VolumeSurgeScanner
 	foAnalyzer                         *scanner.FOAnalyzer
+	proQuantEngine                     *strategy.ProQuantEngine
 	ifpMu                              sync.RWMutex
 	foLastFetch                        map[string]time.Time
 	futLastFetch                       time.Time
@@ -1000,6 +1001,7 @@ func NewTradingBot(cfg *config.Settings) (*TradingBot, error) {
 	// Instantiate Institutional Footprint (IFP) Intelligence Suite Engines
 	bot.volumeSurgeScanner = scanner.NewVolumeSurgeScanner(db, logger.Logger)
 	bot.foAnalyzer = scanner.NewFOAnalyzer(db, logger.Logger)
+	bot.proQuantEngine = strategy.NewProQuantEngine(logger.Logger, strategy.DefaultProQuantConfig())
 	bot.initOIOptionsSubsystem()
 	go func() {
 		initCtx, initCancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -1121,6 +1123,11 @@ func (tb *TradingBot) loadModularStrategyConfigs(cachedConfigs ...map[string]map
 	tb.sysConfigsMutex.Unlock()
 	if tb.cfg != nil {
 		applySystemConfigsToSettings(tb.cfg, sysConfigs, tb.logger)
+	}
+	if tb.proQuantEngine != nil {
+		pqCfg := strategy.ParseProQuantConfig(sysConfigs["PRO_QUANT_STRATEGY"])
+		tb.proQuantEngine.UpdateConfig(pqCfg)
+		tb.SetStrategyPaperMode("PRO_QUANT", pqCfg.PaperMode)
 	}
 
 	// 1. Load Risk-Reward Configs
@@ -3234,6 +3241,10 @@ func (tb *TradingBot) strategyLoop() {
 					strat.OnCandleClose(candle, symbol)
 				}
 			}
+			if tb.proQuantEngine != nil {
+				tb.proQuantEngine.RecordTick(symbol, data.NowIST())
+				go tb.evaluateProQuantOnCandleClose(symbol, candle)
+			}
 
 		case candle := <-candles1mChan:
 			if candle == nil {
@@ -4132,6 +4143,7 @@ func (tb *TradingBot) startWebDashboard() {
 	mux.HandleFunc("/api/scanner/results", tb.handleScannerResults)
 	mux.HandleFunc("/api/scanner/dates", tb.handleScannerDates)
 	mux.HandleFunc("/api/scanner/run", tb.handleScannerRun)
+	mux.HandleFunc("/api/pro-quant/verdicts", tb.handleProQuantVerdicts)
 	mux.HandleFunc("/api/seeder/status", tb.handleSeederStatus)
 	mux.HandleFunc("/api/seeder/run", tb.handleSeederRun)
 	mux.HandleFunc("/api/seeder/verify-fo-candles", tb.handleSeederVerifyFOCandles)
@@ -4725,4 +4737,106 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Bot error: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+func aggregate5mTo15m(candles5m []data.Candle) []data.Candle {
+	if len(candles5m) < 3 {
+		return nil
+	}
+	var out []data.Candle
+	var cur *data.Candle
+	curBucket := int64(-1)
+	for _, c := range candles5m {
+		tIST := data.NormalizeToIST(c.Time)
+		bucket := tIST.Unix() / 900
+		if bucket != curBucket {
+			if cur != nil {
+				out = append(out, *cur)
+			}
+			cCopy := c
+			cCopy.Time = time.Unix(bucket*900, 0).In(data.ISTLocation)
+			cur = &cCopy
+			curBucket = bucket
+		} else if cur != nil {
+			if c.High > cur.High {
+				cur.High = c.High
+			}
+			if c.Low < cur.Low {
+				cur.Low = c.Low
+			}
+			cur.Close = c.Close
+			cur.Volume += c.Volume
+			cur.VWAP = c.VWAP
+		}
+	}
+	if cur != nil {
+		out = append(out, *cur)
+	}
+	return out
+}
+
+func (tb *TradingBot) evaluateProQuantOnCandleClose(symbol string, candle *data.Candle) {
+	if tb.proQuantEngine == nil || tb.db == nil || candle == nil {
+		return
+	}
+	cfg := tb.proQuantEngine.GetConfig()
+	if !cfg.Enabled {
+		return
+	}
+	tIST := data.NormalizeToIST(candle.Time)
+	if cfg.Timeframe == "15m" && tIST.Minute()%15 != 10 {
+		return
+	}
+	if !tb.proQuantEngine.IsTickFresh(symbol, data.NowIST()) {
+		return
+	}
+
+	raw5m, err := tb.db.GetLastNCandles("candles_5m", candle.Token, 150)
+	if err != nil || len(raw5m) == 0 {
+		return
+	}
+	evalCandles := raw5m
+	if cfg.Timeframe == "15m" {
+		evalCandles = aggregate5mTo15m(raw5m)
+	}
+
+	verdict := tb.proQuantEngine.EvaluateCandleClose(symbol, evalCandles, 0, data.NowIST())
+	if verdict.Action == "NO_TRADE" {
+		return
+	}
+	if !tb.proQuantEngine.AcquireOrderLock(symbol) {
+		return
+	}
+
+	entryPrice := verdict.EntryPrice
+	if tb.kiteClient != nil {
+		if quotes, qErr := tb.kiteClient.GetQuote("NSE:" + symbol); qErr == nil {
+			if q, ok := quotes["NSE:"+symbol]; ok {
+				if q.LastPrice > 0 {
+					entryPrice = q.LastPrice
+				}
+				if len(q.Depth.Buy) > 0 && len(q.Depth.Sell) > 0 {
+					if !tb.proQuantEngine.CheckSpreadGuard(q.Depth.Buy[0].Price, q.Depth.Sell[0].Price) {
+						tb.proQuantEngine.ReleaseOrderLock(symbol)
+						tb.logger.Warn("ProQuant blocked illiquid spread", map[string]interface{}{"symbol": symbol})
+						return
+					}
+				}
+			}
+		}
+	}
+
+	isPaper := cfg.PaperMode || tb.cfg == nil || !tb.cfg.LiveTrading
+	tb.proQuantEngine.MarkTriggered(symbol)
+	tb.logger.Info("ProQuant Signal Verdict", map[string]interface{}{
+		"symbol":     symbol,
+		"regime":     verdict.Regime,
+		"action":     verdict.Action,
+		"adx":        verdict.ADX,
+		"entry":      entryPrice,
+		"sl":         verdict.StopLoss,
+		"target":     verdict.Target,
+		"paper_mode": isPaper,
+		"reason":     verdict.Reason,
+	})
 }

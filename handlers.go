@@ -6208,3 +6208,20 @@ func (tb *TradingBot) handleSystemDataFreshness(w http.ResponseWriter, r *http.R
 		"is_market_open":         data.IsMarketOpen(now),
 	})
 }
+
+// handleProQuantVerdicts returns the live Pro Quant configuration and decision-graph verdict history.
+func (tb *TradingBot) handleProQuantVerdicts(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if tb.proQuantEngine == nil {
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"enabled":  false,
+			"verdicts": []interface{}{},
+		})
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"enabled":  true,
+		"config":   tb.proQuantEngine.GetConfig(),
+		"verdicts": tb.proQuantEngine.GetVerdictHistory(),
+	})
+}

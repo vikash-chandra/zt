@@ -219,3 +219,66 @@ func (ind *Indicators) CalculateEMA(closes []float64, period int) []float64 {
 
 	return emas
 }
+
+// CalculateADX computes Wilder's Average Directional Index (ADX) series for trend-regime filtering.
+func (ind *Indicators) CalculateADX(candles []data.Candle, period int) []float64 {
+	n := len(candles)
+	adx := make([]float64, n)
+	if n < period*2 || period <= 0 {
+		return adx
+	}
+
+	tr := make([]float64, n)
+	plusDM := make([]float64, n)
+	minusDM := make([]float64, n)
+
+	for i := 1; i < n; i++ {
+		hl := candles[i].High - candles[i].Low
+		hc := math.Abs(candles[i].High - candles[i-1].Close)
+		lc := math.Abs(candles[i].Low - candles[i-1].Close)
+		tr[i] = math.Max(hl, math.Max(hc, lc))
+
+		up := candles[i].High - candles[i-1].High
+		down := candles[i-1].Low - candles[i].Low
+		if up > down && up > 0 {
+			plusDM[i] = up
+		}
+		if down > up && down > 0 {
+			minusDM[i] = down
+		}
+	}
+
+	var sTR, sPDM, sMDM float64
+	dx := make([]float64, n)
+	for i := 1; i < n; i++ {
+		if i <= period {
+			sTR += tr[i]
+			sPDM += plusDM[i]
+			sMDM += minusDM[i]
+		} else {
+			sTR = sTR - sTR/float64(period) + tr[i]
+			sPDM = sPDM - sPDM/float64(period) + plusDM[i]
+			sMDM = sMDM - sMDM/float64(period) + minusDM[i]
+		}
+		if i >= period && sTR > 0 {
+			pdi := 100.0 * sPDM / sTR
+			mdi := 100.0 * sMDM / sTR
+			if pdi+mdi > 0 {
+				dx[i] = 100.0 * math.Abs(pdi-mdi) / (pdi + mdi)
+			}
+		}
+	}
+
+	var sDX float64
+	for i := period; i < n; i++ {
+		if i < period*2 {
+			sDX += dx[i]
+			if i == period*2-1 {
+				adx[i] = sDX / float64(period)
+			}
+		} else {
+			adx[i] = (adx[i-1]*float64(period-1) + dx[i]) / float64(period)
+		}
+	}
+	return adx
+}

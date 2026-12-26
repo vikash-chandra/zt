@@ -12398,6 +12398,97 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- PANE: PRO QUANT REGIME-FILTERED STRATEGIES -->
+                    <div id="settings-pane-pro-quant" style="display:none;">
+                        <div class="kite-pane-header">
+                            <div>
+                                <h3 class="kite-pane-title">Pro Quant Regime-Filtered Strategies</h3>
+                                <p class="kite-pane-desc">Backtest-validated ADX + EMA + VWAP trend pullback, range-bound option selling, and live-market resilience controls (Paper &amp; Live Mode).</p>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>⚡ Execution Mode &amp; Circuit Breakers</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-enabled" checked> <span>Enable Pro Quant Engine</span></label>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-paper-mode" checked> <span>Paper Trading Mode (Uncheck for Live Zerodha)</span></label>
+                                <div><label class="kite-label">Max Daily Loss (₹)</label><input type="number" id="pq-max-daily-loss" class="kite-input" value="5000" step="500"></div>
+                                <div><label class="kite-label">Max Trades / Day</label><input type="number" id="pq-max-trades" class="kite-input" value="6" min="1" max="50"></div>
+                                <div><label class="kite-label">Max Consecutive Losses</label><input type="number" id="pq-max-consec-losses" class="kite-input" value="3" min="1" max="10"></div>
+                                <div><label class="kite-label">Risk Per Trade (%)</label><input type="number" id="pq-risk-pct" class="kite-input" value="1.0" step="0.1" min="0.1" max="5.0"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>🔍 Stock Selection &amp; Liquidity Guards</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">Universe Source</label>
+                                    <select id="pq-universe" class="kite-input">
+                                        <option value="FO_TOP_LIQUID">FO_TOP_LIQUID</option>
+                                        <option value="NIFTY50">NIFTY50</option>
+                                        <option value="MANUAL_WATCHLIST">MANUAL_WATCHLIST</option>
+                                    </select>
+                                </div>
+                                <div><label class="kite-label">Min Volume Multiplier</label><input type="number" id="pq-min-vol-mult" class="kite-input" value="1.5" step="0.1"></div>
+                                <div><label class="kite-label">Min Delivery % (Swing)</label><input type="number" id="pq-min-delivery" class="kite-input" value="50.0" step="1.0"></div>
+                                <div><label class="kite-label">Max Bid-Ask Spread (%)</label><input type="number" id="pq-max-spread" class="kite-input" value="0.15" step="0.01"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>📈 Regime &amp; Intraday Entry (15m ADX + EMA + VWAP)</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">Timeframe</label>
+                                    <select id="pq-timeframe" class="kite-input"><option value="15m">15m (Recommended)</option><option value="5m">5m</option></select>
+                                </div>
+                                <div><label class="kite-label">ADX Period</label><input type="number" id="pq-adx-period" class="kite-input" value="14"></div>
+                                <div><label class="kite-label">Min ADX (Trend Mode)</label><input type="number" id="pq-adx-trend-min" class="kite-input" value="25.0" step="0.5"></div>
+                                <div><label class="kite-label">Max ADX (Range Sell Mode)</label><input type="number" id="pq-adx-range-max" class="kite-input" value="20.0" step="0.5"></div>
+                                <div><label class="kite-label">Fast EMA</label><input type="number" id="pq-ema-fast" class="kite-input" value="9"></div>
+                                <div><label class="kite-label">Slow EMA</label><input type="number" id="pq-ema-slow" class="kite-input" value="21"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-require-vwap" checked> <span>Require VWAP Alignment</span></label>
+                                <div><label class="kite-label">Entry Start (IST)</label><input type="text" id="pq-entry-start" class="kite-input" value="09:45:00"></div>
+                                <div><label class="kite-label">Entry End (IST)</label><input type="text" id="pq-entry-end" class="kite-input" value="13:30:00"></div>
+                                <div><label class="kite-label">Auto Square-Off (IST)</label><input type="text" id="pq-squareoff" class="kite-input" value="15:15:00"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>🛡️ Stop-Loss, Target &amp; Trailing</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">ATR Period</label><input type="number" id="pq-atr-period" class="kite-input" value="14"></div>
+                                <div><label class="kite-label">Stop-Loss (ATR Mult)</label><input type="number" id="pq-sl-atr-mult" class="kite-input" value="1.2" step="0.1"></div>
+                                <div><label class="kite-label">Target (ATR Mult)</label><input type="number" id="pq-target-atr-mult" class="kite-input" value="2.4" step="0.1"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-trailing-sl" checked> <span>Enable Multi-Stage Trailing SL</span></label>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>🎯 Options Buying &amp; Selling Controls</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-opt-buy-enabled" checked> <span>Enable Sniper Option Buying</span></label>
+                                <div><label class="kite-label">Buy Strike Mode</label>
+                                    <select id="pq-opt-buy-strike" class="kite-input"><option value="ATM">ATM (Delta ~0.50)</option><option value="1_ITM">1-ITM (Delta ~0.65)</option></select>
+                                </div>
+                                <div><label class="kite-label">Option Buy Hard SL (%)</label><input type="number" id="pq-opt-buy-sl" class="kite-input" value="32.0" step="1.0"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-opt-sell-enabled" checked> <span>Enable Range Option Selling</span></label>
+                                <div><label class="kite-label">Sell Target Delta</label><input type="number" id="pq-opt-sell-delta" class="kite-input" value="0.18" step="0.01"></div>
+                                <div><label class="kite-label">Sell Per-Leg SL (%)</label><input type="number" id="pq-opt-sell-leg-sl" class="kite-input" value="25.0" step="1.0"></div>
+                                <div><label class="kite-label">Max VIX for Naked Buy</label><input type="number" id="pq-opt-vix-max" class="kite-input" value="20.0" step="0.5"></div>
+                                <div><label class="kite-label">Options Exit Time (IST)</label><input type="text" id="pq-opt-exit" class="kite-input" value="15:10:00"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card">
+                            <div class="kite-card-header"><h4>🧱 Live-Market Resilience &amp; Restart Guards</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">Max Stale Tick Age (sec)</label><input type="number" id="pq-max-tick-age" class="kite-input" value="10" min="2" max="60"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-hist-catchup" checked> <span>Auto Historical Catch-Up on Gaps</span></label>
+                                <div><label class="kite-label">Recovery Fallback SL (%)</label><input type="number" id="pq-sl-fallback" class="kite-input" value="1.5" step="0.1"></div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </main>
         </div>
@@ -24755,6 +24846,7 @@
 
                 // Render Modular Trading Strategy Settings
                 renderTradingStrategySettings();
+                if (typeof renderProQuantSettings === 'function') renderProQuantSettings();
 
                 // Render Modular Risk-Reward Strategy Settings
                 renderRiskRewardSettings();
@@ -24799,7 +24891,7 @@
         }
 
         function switchSettingsTab(tabName) {
-            const tabs = ['options', 'trading-strat', 'risk-reward', 'manual', 'brokerage', 'selection', 'sectors', 'scanner', 'timeframes', 'restart', 'broker'];
+            const tabs = ['options', 'trading-strat', 'risk-reward', 'manual', 'brokerage', 'selection', 'sectors', 'scanner', 'pro-quant', 'timeframes', 'restart', 'broker'];
             tabs.forEach(t => {
                 const btn = document.getElementById(`settings-tab-btn-${t}`);
                 const pane = document.getElementById(`settings-pane-${t}`);
@@ -25278,6 +25370,103 @@
             { key: "OTHERS", name: "Others", shortLabel: "Others", desc: "Special / discretionary custom momentum candidates", defaultRank: 12, defaultShift: 0.0, defaultSize: 5 },
             { key: "VOLUME_SPIKE", name: "Volume Spike (20D)", shortLabel: "VolSpike", desc: "Auto-select live 20-Day volume spike alerts for trading", defaultRank: 13, defaultShift: 0.0, defaultSize: 10 }
         ];
+
+        function renderProQuantSettings() {
+            const pq = (appConfigData.system_configs && appConfigData.system_configs['PRO_QUANT_STRATEGY']) || {};
+            const setCheck = (id, key, def) => {
+                const el = document.getElementById(id);
+                if (el) el.checked = pq[key] !== undefined ? pq[key] === 'true' : def;
+            };
+            const setVal = (id, key, def) => {
+                const el = document.getElementById(id);
+                if (el) el.value = (pq[key] !== undefined && pq[key] !== '') ? pq[key] : def;
+            };
+            setCheck('pq-enabled', 'pq_enabled', true);
+            setCheck('pq-paper-mode', 'pq_paper_mode', true);
+            setVal('pq-max-daily-loss', 'pq_max_daily_loss_inr', '5000');
+            setVal('pq-max-trades', 'pq_max_trades_per_day', '6');
+            setVal('pq-max-consec-losses', 'pq_max_consec_losses', '3');
+            setVal('pq-risk-pct', 'pq_risk_per_trade_pct', '1.0');
+            setVal('pq-universe', 'pq_universe_source', 'FO_TOP_LIQUID');
+            setVal('pq-min-vol-mult', 'pq_min_volume_mult', '1.5');
+            setVal('pq-min-delivery', 'pq_min_delivery_pct', '50.0');
+            setVal('pq-max-spread', 'pq_max_spread_pct', '0.15');
+            setVal('pq-timeframe', 'pq_timeframe', '15m');
+            setVal('pq-adx-period', 'pq_adx_period', '14');
+            setVal('pq-adx-trend-min', 'pq_adx_trend_min', '25.0');
+            setVal('pq-adx-range-max', 'pq_adx_range_max', '20.0');
+            setVal('pq-ema-fast', 'pq_ema_fast', '9');
+            setVal('pq-ema-slow', 'pq_ema_slow', '21');
+            setCheck('pq-require-vwap', 'pq_require_vwap_align', true);
+            setVal('pq-entry-start', 'pq_entry_start', '09:45:00');
+            setVal('pq-entry-end', 'pq_entry_end', '13:30:00');
+            setVal('pq-squareoff', 'pq_squareoff_time', '15:15:00');
+            setVal('pq-atr-period', 'pq_atr_period', '14');
+            setVal('pq-sl-atr-mult', 'pq_sl_atr_mult', '1.2');
+            setVal('pq-target-atr-mult', 'pq_target_atr_mult', '2.4');
+            setCheck('pq-trailing-sl', 'pq_enable_trailing_sl', true);
+            setCheck('pq-opt-buy-enabled', 'pq_opt_buy_enabled', true);
+            setVal('pq-opt-buy-strike', 'pq_opt_buy_strike_mode', 'ATM');
+            setVal('pq-opt-buy-sl', 'pq_opt_buy_sl_pct', '32.0');
+            setCheck('pq-opt-sell-enabled', 'pq_opt_sell_enabled', true);
+            setVal('pq-opt-sell-delta', 'pq_opt_sell_delta', '0.18');
+            setVal('pq-opt-sell-leg-sl', 'pq_opt_sell_leg_sl_pct', '25.0');
+            setVal('pq-opt-vix-max', 'pq_opt_vix_max_buy', '20.0');
+            setVal('pq-opt-exit', 'pq_opt_exit_time', '15:10:00');
+            setVal('pq-max-tick-age', 'pq_max_tick_age_sec', '10');
+            setCheck('pq-hist-catchup', 'pq_historical_catchup_enabled', true);
+            setVal('pq-sl-fallback', 'pq_sl_fallback_pct', '1.5');
+        }
+
+        function collectProQuantSettings() {
+            if (!appConfigData.system_configs['PRO_QUANT_STRATEGY']) {
+                appConfigData.system_configs['PRO_QUANT_STRATEGY'] = {};
+            }
+            const pq = appConfigData.system_configs['PRO_QUANT_STRATEGY'];
+            const getCheck = (id, def) => {
+                const el = document.getElementById(id);
+                return el ? (el.checked ? 'true' : 'false') : (def ? 'true' : 'false');
+            };
+            const getVal = (id, def) => {
+                const el = document.getElementById(id);
+                return (el && el.value !== undefined && el.value.trim() !== '') ? el.value.trim() : def;
+            };
+            pq['pq_enabled'] = getCheck('pq-enabled', true);
+            pq['pq_paper_mode'] = getCheck('pq-paper-mode', true);
+            pq['pq_max_daily_loss_inr'] = getVal('pq-max-daily-loss', '5000');
+            pq['pq_max_trades_per_day'] = getVal('pq-max-trades', '6');
+            pq['pq_max_consec_losses'] = getVal('pq-max-consec-losses', '3');
+            pq['pq_risk_per_trade_pct'] = getVal('pq-risk-pct', '1.0');
+            pq['pq_universe_source'] = getVal('pq-universe', 'FO_TOP_LIQUID');
+            pq['pq_min_volume_mult'] = getVal('pq-min-vol-mult', '1.5');
+            pq['pq_min_delivery_pct'] = getVal('pq-min-delivery', '50.0');
+            pq['pq_max_spread_pct'] = getVal('pq-max-spread', '0.15');
+            pq['pq_timeframe'] = getVal('pq-timeframe', '15m');
+            pq['pq_adx_period'] = getVal('pq-adx-period', '14');
+            pq['pq_adx_trend_min'] = getVal('pq-adx-trend-min', '25.0');
+            pq['pq_adx_range_max'] = getVal('pq-adx-range-max', '20.0');
+            pq['pq_ema_fast'] = getVal('pq-ema-fast', '9');
+            pq['pq_ema_slow'] = getVal('pq-ema-slow', '21');
+            pq['pq_require_vwap_align'] = getCheck('pq-require-vwap', true);
+            pq['pq_entry_start'] = getVal('pq-entry-start', '09:45:00');
+            pq['pq_entry_end'] = getVal('pq-entry-end', '13:30:00');
+            pq['pq_squareoff_time'] = getVal('pq-squareoff', '15:15:00');
+            pq['pq_atr_period'] = getVal('pq-atr-period', '14');
+            pq['pq_sl_atr_mult'] = getVal('pq-sl-atr-mult', '1.2');
+            pq['pq_target_atr_mult'] = getVal('pq-target-atr-mult', '2.4');
+            pq['pq_enable_trailing_sl'] = getCheck('pq-trailing-sl', true);
+            pq['pq_opt_buy_enabled'] = getCheck('pq-opt-buy-enabled', true);
+            pq['pq_opt_buy_strike_mode'] = getVal('pq-opt-buy-strike', 'ATM');
+            pq['pq_opt_buy_sl_pct'] = getVal('pq-opt-buy-sl', '32.0');
+            pq['pq_opt_sell_enabled'] = getCheck('pq-opt-sell-enabled', true);
+            pq['pq_opt_sell_delta'] = getVal('pq-opt-sell-delta', '0.18');
+            pq['pq_opt_sell_leg_sl_pct'] = getVal('pq-opt-sell-leg-sl', '25.0');
+            pq['pq_opt_vix_max_buy'] = getVal('pq-opt-vix-max', '20.0');
+            pq['pq_opt_exit_time'] = getVal('pq-opt-exit', '15:10:00');
+            pq['pq_max_tick_age_sec'] = getVal('pq-max-tick-age', '10');
+            pq['pq_historical_catchup_enabled'] = getCheck('pq-hist-catchup', true);
+            pq['pq_sl_fallback_pct'] = getVal('pq-sl-fallback', '1.5');
+        }
 
         function renderTradingStrategySettings() {
             const tsConfigs = (appConfigData.system_configs && appConfigData.system_configs['TRADING_STRATEGY']) || {};
@@ -26691,6 +26880,7 @@
                 // Collect current values from active forms
                 collectActiveOptionIndexForm();
                 collectTradingStrategySettings();
+                if (typeof collectProQuantSettings === 'function') collectProQuantSettings();
                 collectRiskRewardSettings();
                 collectManualTradingSettings();
                 collectBrokerageChargesSettings();
@@ -28927,6 +29117,11 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                         <span class="tab-icon">📊</span>
                         <span class="tab-label">Quant Scanner</span>
                     </button>
+                    <button class="kite-sidebar-tab" id="settings-tab-btn-pro-quant"
+                        onclick="switchSettingsTab('pro-quant')">
+                        <span class="tab-icon">🧠</span>
+                        <span class="tab-label">Pro Quant</span>
+                    </button>
                     <button class="kite-sidebar-tab" id="settings-tab-btn-timeframes"
                         onclick="switchSettingsTab('timeframes')">
                         <span class="tab-icon">⏱️</span>
@@ -30745,6 +30940,97 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                         </div>
                     </div>
 
+                    <!-- PANE: PRO QUANT REGIME-FILTERED STRATEGIES -->
+                    <div id="settings-pane-pro-quant" style="display:none;">
+                        <div class="kite-pane-header">
+                            <div>
+                                <h3 class="kite-pane-title">Pro Quant Regime-Filtered Strategies</h3>
+                                <p class="kite-pane-desc">Backtest-validated ADX + EMA + VWAP trend pullback, range-bound option selling, and live-market resilience controls (Paper &amp; Live Mode).</p>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>⚡ Execution Mode &amp; Circuit Breakers</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-enabled" checked> <span>Enable Pro Quant Engine</span></label>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-paper-mode" checked> <span>Paper Trading Mode (Uncheck for Live Zerodha)</span></label>
+                                <div><label class="kite-label">Max Daily Loss (₹)</label><input type="number" id="pq-max-daily-loss" class="kite-input" value="5000" step="500"></div>
+                                <div><label class="kite-label">Max Trades / Day</label><input type="number" id="pq-max-trades" class="kite-input" value="6" min="1" max="50"></div>
+                                <div><label class="kite-label">Max Consecutive Losses</label><input type="number" id="pq-max-consec-losses" class="kite-input" value="3" min="1" max="10"></div>
+                                <div><label class="kite-label">Risk Per Trade (%)</label><input type="number" id="pq-risk-pct" class="kite-input" value="1.0" step="0.1" min="0.1" max="5.0"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>🔍 Stock Selection &amp; Liquidity Guards</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">Universe Source</label>
+                                    <select id="pq-universe" class="kite-input">
+                                        <option value="FO_TOP_LIQUID">FO_TOP_LIQUID</option>
+                                        <option value="NIFTY50">NIFTY50</option>
+                                        <option value="MANUAL_WATCHLIST">MANUAL_WATCHLIST</option>
+                                    </select>
+                                </div>
+                                <div><label class="kite-label">Min Volume Multiplier</label><input type="number" id="pq-min-vol-mult" class="kite-input" value="1.5" step="0.1"></div>
+                                <div><label class="kite-label">Min Delivery % (Swing)</label><input type="number" id="pq-min-delivery" class="kite-input" value="50.0" step="1.0"></div>
+                                <div><label class="kite-label">Max Bid-Ask Spread (%)</label><input type="number" id="pq-max-spread" class="kite-input" value="0.15" step="0.01"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>📈 Regime &amp; Intraday Entry (15m ADX + EMA + VWAP)</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">Timeframe</label>
+                                    <select id="pq-timeframe" class="kite-input"><option value="15m">15m (Recommended)</option><option value="5m">5m</option></select>
+                                </div>
+                                <div><label class="kite-label">ADX Period</label><input type="number" id="pq-adx-period" class="kite-input" value="14"></div>
+                                <div><label class="kite-label">Min ADX (Trend Mode)</label><input type="number" id="pq-adx-trend-min" class="kite-input" value="25.0" step="0.5"></div>
+                                <div><label class="kite-label">Max ADX (Range Sell Mode)</label><input type="number" id="pq-adx-range-max" class="kite-input" value="20.0" step="0.5"></div>
+                                <div><label class="kite-label">Fast EMA</label><input type="number" id="pq-ema-fast" class="kite-input" value="9"></div>
+                                <div><label class="kite-label">Slow EMA</label><input type="number" id="pq-ema-slow" class="kite-input" value="21"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-require-vwap" checked> <span>Require VWAP Alignment</span></label>
+                                <div><label class="kite-label">Entry Start (IST)</label><input type="text" id="pq-entry-start" class="kite-input" value="09:45:00"></div>
+                                <div><label class="kite-label">Entry End (IST)</label><input type="text" id="pq-entry-end" class="kite-input" value="13:30:00"></div>
+                                <div><label class="kite-label">Auto Square-Off (IST)</label><input type="text" id="pq-squareoff" class="kite-input" value="15:15:00"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>🛡️ Stop-Loss, Target &amp; Trailing</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">ATR Period</label><input type="number" id="pq-atr-period" class="kite-input" value="14"></div>
+                                <div><label class="kite-label">Stop-Loss (ATR Mult)</label><input type="number" id="pq-sl-atr-mult" class="kite-input" value="1.2" step="0.1"></div>
+                                <div><label class="kite-label">Target (ATR Mult)</label><input type="number" id="pq-target-atr-mult" class="kite-input" value="2.4" step="0.1"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-trailing-sl" checked> <span>Enable Multi-Stage Trailing SL</span></label>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>🎯 Options Buying &amp; Selling Controls</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-opt-buy-enabled" checked> <span>Enable Sniper Option Buying</span></label>
+                                <div><label class="kite-label">Buy Strike Mode</label>
+                                    <select id="pq-opt-buy-strike" class="kite-input"><option value="ATM">ATM (Delta ~0.50)</option><option value="1_ITM">1-ITM (Delta ~0.65)</option></select>
+                                </div>
+                                <div><label class="kite-label">Option Buy Hard SL (%)</label><input type="number" id="pq-opt-buy-sl" class="kite-input" value="32.0" step="1.0"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-opt-sell-enabled" checked> <span>Enable Range Option Selling</span></label>
+                                <div><label class="kite-label">Sell Target Delta</label><input type="number" id="pq-opt-sell-delta" class="kite-input" value="0.18" step="0.01"></div>
+                                <div><label class="kite-label">Sell Per-Leg SL (%)</label><input type="number" id="pq-opt-sell-leg-sl" class="kite-input" value="25.0" step="1.0"></div>
+                                <div><label class="kite-label">Max VIX for Naked Buy</label><input type="number" id="pq-opt-vix-max" class="kite-input" value="20.0" step="0.5"></div>
+                                <div><label class="kite-label">Options Exit Time (IST)</label><input type="text" id="pq-opt-exit" class="kite-input" value="15:10:00"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card">
+                            <div class="kite-card-header"><h4>🧱 Live-Market Resilience &amp; Restart Guards</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">Max Stale Tick Age (sec)</label><input type="number" id="pq-max-tick-age" class="kite-input" value="10" min="2" max="60"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-hist-catchup" checked> <span>Auto Historical Catch-Up on Gaps</span></label>
+                                <div><label class="kite-label">Recovery Fallback SL (%)</label><input type="number" id="pq-sl-fallback" class="kite-input" value="1.5" step="0.1"></div>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- PANE 3: RISK-REWARD STRATEGIES -->
                     <div id="settings-pane-risk-reward" style="display:none;">
                         <div class="kite-pane-header">
@@ -30936,6 +31222,97 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                             title="Lock % of Peak Profit (e.g. 25%)" placeholder="25%">
                                     </div>
                                 </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- PANE: PRO QUANT REGIME-FILTERED STRATEGIES -->
+                    <div id="settings-pane-pro-quant" style="display:none;">
+                        <div class="kite-pane-header">
+                            <div>
+                                <h3 class="kite-pane-title">Pro Quant Regime-Filtered Strategies</h3>
+                                <p class="kite-pane-desc">Backtest-validated ADX + EMA + VWAP trend pullback, range-bound option selling, and live-market resilience controls (Paper &amp; Live Mode).</p>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>⚡ Execution Mode &amp; Circuit Breakers</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-enabled" checked> <span>Enable Pro Quant Engine</span></label>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-paper-mode" checked> <span>Paper Trading Mode (Uncheck for Live Zerodha)</span></label>
+                                <div><label class="kite-label">Max Daily Loss (₹)</label><input type="number" id="pq-max-daily-loss" class="kite-input" value="5000" step="500"></div>
+                                <div><label class="kite-label">Max Trades / Day</label><input type="number" id="pq-max-trades" class="kite-input" value="6" min="1" max="50"></div>
+                                <div><label class="kite-label">Max Consecutive Losses</label><input type="number" id="pq-max-consec-losses" class="kite-input" value="3" min="1" max="10"></div>
+                                <div><label class="kite-label">Risk Per Trade (%)</label><input type="number" id="pq-risk-pct" class="kite-input" value="1.0" step="0.1" min="0.1" max="5.0"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>🔍 Stock Selection &amp; Liquidity Guards</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">Universe Source</label>
+                                    <select id="pq-universe" class="kite-input">
+                                        <option value="FO_TOP_LIQUID">FO_TOP_LIQUID</option>
+                                        <option value="NIFTY50">NIFTY50</option>
+                                        <option value="MANUAL_WATCHLIST">MANUAL_WATCHLIST</option>
+                                    </select>
+                                </div>
+                                <div><label class="kite-label">Min Volume Multiplier</label><input type="number" id="pq-min-vol-mult" class="kite-input" value="1.5" step="0.1"></div>
+                                <div><label class="kite-label">Min Delivery % (Swing)</label><input type="number" id="pq-min-delivery" class="kite-input" value="50.0" step="1.0"></div>
+                                <div><label class="kite-label">Max Bid-Ask Spread (%)</label><input type="number" id="pq-max-spread" class="kite-input" value="0.15" step="0.01"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>📈 Regime &amp; Intraday Entry (15m ADX + EMA + VWAP)</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">Timeframe</label>
+                                    <select id="pq-timeframe" class="kite-input"><option value="15m">15m (Recommended)</option><option value="5m">5m</option></select>
+                                </div>
+                                <div><label class="kite-label">ADX Period</label><input type="number" id="pq-adx-period" class="kite-input" value="14"></div>
+                                <div><label class="kite-label">Min ADX (Trend Mode)</label><input type="number" id="pq-adx-trend-min" class="kite-input" value="25.0" step="0.5"></div>
+                                <div><label class="kite-label">Max ADX (Range Sell Mode)</label><input type="number" id="pq-adx-range-max" class="kite-input" value="20.0" step="0.5"></div>
+                                <div><label class="kite-label">Fast EMA</label><input type="number" id="pq-ema-fast" class="kite-input" value="9"></div>
+                                <div><label class="kite-label">Slow EMA</label><input type="number" id="pq-ema-slow" class="kite-input" value="21"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-require-vwap" checked> <span>Require VWAP Alignment</span></label>
+                                <div><label class="kite-label">Entry Start (IST)</label><input type="text" id="pq-entry-start" class="kite-input" value="09:45:00"></div>
+                                <div><label class="kite-label">Entry End (IST)</label><input type="text" id="pq-entry-end" class="kite-input" value="13:30:00"></div>
+                                <div><label class="kite-label">Auto Square-Off (IST)</label><input type="text" id="pq-squareoff" class="kite-input" value="15:15:00"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>🛡️ Stop-Loss, Target &amp; Trailing</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">ATR Period</label><input type="number" id="pq-atr-period" class="kite-input" value="14"></div>
+                                <div><label class="kite-label">Stop-Loss (ATR Mult)</label><input type="number" id="pq-sl-atr-mult" class="kite-input" value="1.2" step="0.1"></div>
+                                <div><label class="kite-label">Target (ATR Mult)</label><input type="number" id="pq-target-atr-mult" class="kite-input" value="2.4" step="0.1"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-trailing-sl" checked> <span>Enable Multi-Stage Trailing SL</span></label>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>🎯 Options Buying &amp; Selling Controls</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-opt-buy-enabled" checked> <span>Enable Sniper Option Buying</span></label>
+                                <div><label class="kite-label">Buy Strike Mode</label>
+                                    <select id="pq-opt-buy-strike" class="kite-input"><option value="ATM">ATM (Delta ~0.50)</option><option value="1_ITM">1-ITM (Delta ~0.65)</option></select>
+                                </div>
+                                <div><label class="kite-label">Option Buy Hard SL (%)</label><input type="number" id="pq-opt-buy-sl" class="kite-input" value="32.0" step="1.0"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-opt-sell-enabled" checked> <span>Enable Range Option Selling</span></label>
+                                <div><label class="kite-label">Sell Target Delta</label><input type="number" id="pq-opt-sell-delta" class="kite-input" value="0.18" step="0.01"></div>
+                                <div><label class="kite-label">Sell Per-Leg SL (%)</label><input type="number" id="pq-opt-sell-leg-sl" class="kite-input" value="25.0" step="1.0"></div>
+                                <div><label class="kite-label">Max VIX for Naked Buy</label><input type="number" id="pq-opt-vix-max" class="kite-input" value="20.0" step="0.5"></div>
+                                <div><label class="kite-label">Options Exit Time (IST)</label><input type="text" id="pq-opt-exit" class="kite-input" value="15:10:00"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card">
+                            <div class="kite-card-header"><h4>🧱 Live-Market Resilience &amp; Restart Guards</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">Max Stale Tick Age (sec)</label><input type="number" id="pq-max-tick-age" class="kite-input" value="10" min="2" max="60"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-hist-catchup" checked> <span>Auto Historical Catch-Up on Gaps</span></label>
+                                <div><label class="kite-label">Recovery Fallback SL (%)</label><input type="number" id="pq-sl-fallback" class="kite-input" value="1.5" step="0.1"></div>
                             </div>
                         </div>
                     </div>
@@ -31354,6 +31731,97 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                         </div>
                     </div>
 
+                    <!-- PANE: PRO QUANT REGIME-FILTERED STRATEGIES -->
+                    <div id="settings-pane-pro-quant" style="display:none;">
+                        <div class="kite-pane-header">
+                            <div>
+                                <h3 class="kite-pane-title">Pro Quant Regime-Filtered Strategies</h3>
+                                <p class="kite-pane-desc">Backtest-validated ADX + EMA + VWAP trend pullback, range-bound option selling, and live-market resilience controls (Paper &amp; Live Mode).</p>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>⚡ Execution Mode &amp; Circuit Breakers</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-enabled" checked> <span>Enable Pro Quant Engine</span></label>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-paper-mode" checked> <span>Paper Trading Mode (Uncheck for Live Zerodha)</span></label>
+                                <div><label class="kite-label">Max Daily Loss (₹)</label><input type="number" id="pq-max-daily-loss" class="kite-input" value="5000" step="500"></div>
+                                <div><label class="kite-label">Max Trades / Day</label><input type="number" id="pq-max-trades" class="kite-input" value="6" min="1" max="50"></div>
+                                <div><label class="kite-label">Max Consecutive Losses</label><input type="number" id="pq-max-consec-losses" class="kite-input" value="3" min="1" max="10"></div>
+                                <div><label class="kite-label">Risk Per Trade (%)</label><input type="number" id="pq-risk-pct" class="kite-input" value="1.0" step="0.1" min="0.1" max="5.0"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>🔍 Stock Selection &amp; Liquidity Guards</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">Universe Source</label>
+                                    <select id="pq-universe" class="kite-input">
+                                        <option value="FO_TOP_LIQUID">FO_TOP_LIQUID</option>
+                                        <option value="NIFTY50">NIFTY50</option>
+                                        <option value="MANUAL_WATCHLIST">MANUAL_WATCHLIST</option>
+                                    </select>
+                                </div>
+                                <div><label class="kite-label">Min Volume Multiplier</label><input type="number" id="pq-min-vol-mult" class="kite-input" value="1.5" step="0.1"></div>
+                                <div><label class="kite-label">Min Delivery % (Swing)</label><input type="number" id="pq-min-delivery" class="kite-input" value="50.0" step="1.0"></div>
+                                <div><label class="kite-label">Max Bid-Ask Spread (%)</label><input type="number" id="pq-max-spread" class="kite-input" value="0.15" step="0.01"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>📈 Regime &amp; Intraday Entry (15m ADX + EMA + VWAP)</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">Timeframe</label>
+                                    <select id="pq-timeframe" class="kite-input"><option value="15m">15m (Recommended)</option><option value="5m">5m</option></select>
+                                </div>
+                                <div><label class="kite-label">ADX Period</label><input type="number" id="pq-adx-period" class="kite-input" value="14"></div>
+                                <div><label class="kite-label">Min ADX (Trend Mode)</label><input type="number" id="pq-adx-trend-min" class="kite-input" value="25.0" step="0.5"></div>
+                                <div><label class="kite-label">Max ADX (Range Sell Mode)</label><input type="number" id="pq-adx-range-max" class="kite-input" value="20.0" step="0.5"></div>
+                                <div><label class="kite-label">Fast EMA</label><input type="number" id="pq-ema-fast" class="kite-input" value="9"></div>
+                                <div><label class="kite-label">Slow EMA</label><input type="number" id="pq-ema-slow" class="kite-input" value="21"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-require-vwap" checked> <span>Require VWAP Alignment</span></label>
+                                <div><label class="kite-label">Entry Start (IST)</label><input type="text" id="pq-entry-start" class="kite-input" value="09:45:00"></div>
+                                <div><label class="kite-label">Entry End (IST)</label><input type="text" id="pq-entry-end" class="kite-input" value="13:30:00"></div>
+                                <div><label class="kite-label">Auto Square-Off (IST)</label><input type="text" id="pq-squareoff" class="kite-input" value="15:15:00"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>🛡️ Stop-Loss, Target &amp; Trailing</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">ATR Period</label><input type="number" id="pq-atr-period" class="kite-input" value="14"></div>
+                                <div><label class="kite-label">Stop-Loss (ATR Mult)</label><input type="number" id="pq-sl-atr-mult" class="kite-input" value="1.2" step="0.1"></div>
+                                <div><label class="kite-label">Target (ATR Mult)</label><input type="number" id="pq-target-atr-mult" class="kite-input" value="2.4" step="0.1"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-trailing-sl" checked> <span>Enable Multi-Stage Trailing SL</span></label>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>🎯 Options Buying &amp; Selling Controls</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-opt-buy-enabled" checked> <span>Enable Sniper Option Buying</span></label>
+                                <div><label class="kite-label">Buy Strike Mode</label>
+                                    <select id="pq-opt-buy-strike" class="kite-input"><option value="ATM">ATM (Delta ~0.50)</option><option value="1_ITM">1-ITM (Delta ~0.65)</option></select>
+                                </div>
+                                <div><label class="kite-label">Option Buy Hard SL (%)</label><input type="number" id="pq-opt-buy-sl" class="kite-input" value="32.0" step="1.0"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-opt-sell-enabled" checked> <span>Enable Range Option Selling</span></label>
+                                <div><label class="kite-label">Sell Target Delta</label><input type="number" id="pq-opt-sell-delta" class="kite-input" value="0.18" step="0.01"></div>
+                                <div><label class="kite-label">Sell Per-Leg SL (%)</label><input type="number" id="pq-opt-sell-leg-sl" class="kite-input" value="25.0" step="1.0"></div>
+                                <div><label class="kite-label">Max VIX for Naked Buy</label><input type="number" id="pq-opt-vix-max" class="kite-input" value="20.0" step="0.5"></div>
+                                <div><label class="kite-label">Options Exit Time (IST)</label><input type="text" id="pq-opt-exit" class="kite-input" value="15:10:00"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card">
+                            <div class="kite-card-header"><h4>🧱 Live-Market Resilience &amp; Restart Guards</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">Max Stale Tick Age (sec)</label><input type="number" id="pq-max-tick-age" class="kite-input" value="10" min="2" max="60"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-hist-catchup" checked> <span>Auto Historical Catch-Up on Gaps</span></label>
+                                <div><label class="kite-label">Recovery Fallback SL (%)</label><input type="number" id="pq-sl-fallback" class="kite-input" value="1.5" step="0.1"></div>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- PANE 4: STOCK SELECTION STRATEGIES (13) -->
                     <div id="settings-pane-selection" style="display:none;">
                         <div class="kite-pane-header">
@@ -31695,6 +32163,97 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                             title="Macro EMA 2" placeholder="EMA 2">
                                     </div>
                                 </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- PANE: PRO QUANT REGIME-FILTERED STRATEGIES -->
+                    <div id="settings-pane-pro-quant" style="display:none;">
+                        <div class="kite-pane-header">
+                            <div>
+                                <h3 class="kite-pane-title">Pro Quant Regime-Filtered Strategies</h3>
+                                <p class="kite-pane-desc">Backtest-validated ADX + EMA + VWAP trend pullback, range-bound option selling, and live-market resilience controls (Paper &amp; Live Mode).</p>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>⚡ Execution Mode &amp; Circuit Breakers</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-enabled" checked> <span>Enable Pro Quant Engine</span></label>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-paper-mode" checked> <span>Paper Trading Mode (Uncheck for Live Zerodha)</span></label>
+                                <div><label class="kite-label">Max Daily Loss (₹)</label><input type="number" id="pq-max-daily-loss" class="kite-input" value="5000" step="500"></div>
+                                <div><label class="kite-label">Max Trades / Day</label><input type="number" id="pq-max-trades" class="kite-input" value="6" min="1" max="50"></div>
+                                <div><label class="kite-label">Max Consecutive Losses</label><input type="number" id="pq-max-consec-losses" class="kite-input" value="3" min="1" max="10"></div>
+                                <div><label class="kite-label">Risk Per Trade (%)</label><input type="number" id="pq-risk-pct" class="kite-input" value="1.0" step="0.1" min="0.1" max="5.0"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>🔍 Stock Selection &amp; Liquidity Guards</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">Universe Source</label>
+                                    <select id="pq-universe" class="kite-input">
+                                        <option value="FO_TOP_LIQUID">FO_TOP_LIQUID</option>
+                                        <option value="NIFTY50">NIFTY50</option>
+                                        <option value="MANUAL_WATCHLIST">MANUAL_WATCHLIST</option>
+                                    </select>
+                                </div>
+                                <div><label class="kite-label">Min Volume Multiplier</label><input type="number" id="pq-min-vol-mult" class="kite-input" value="1.5" step="0.1"></div>
+                                <div><label class="kite-label">Min Delivery % (Swing)</label><input type="number" id="pq-min-delivery" class="kite-input" value="50.0" step="1.0"></div>
+                                <div><label class="kite-label">Max Bid-Ask Spread (%)</label><input type="number" id="pq-max-spread" class="kite-input" value="0.15" step="0.01"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>📈 Regime &amp; Intraday Entry (15m ADX + EMA + VWAP)</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">Timeframe</label>
+                                    <select id="pq-timeframe" class="kite-input"><option value="15m">15m (Recommended)</option><option value="5m">5m</option></select>
+                                </div>
+                                <div><label class="kite-label">ADX Period</label><input type="number" id="pq-adx-period" class="kite-input" value="14"></div>
+                                <div><label class="kite-label">Min ADX (Trend Mode)</label><input type="number" id="pq-adx-trend-min" class="kite-input" value="25.0" step="0.5"></div>
+                                <div><label class="kite-label">Max ADX (Range Sell Mode)</label><input type="number" id="pq-adx-range-max" class="kite-input" value="20.0" step="0.5"></div>
+                                <div><label class="kite-label">Fast EMA</label><input type="number" id="pq-ema-fast" class="kite-input" value="9"></div>
+                                <div><label class="kite-label">Slow EMA</label><input type="number" id="pq-ema-slow" class="kite-input" value="21"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-require-vwap" checked> <span>Require VWAP Alignment</span></label>
+                                <div><label class="kite-label">Entry Start (IST)</label><input type="text" id="pq-entry-start" class="kite-input" value="09:45:00"></div>
+                                <div><label class="kite-label">Entry End (IST)</label><input type="text" id="pq-entry-end" class="kite-input" value="13:30:00"></div>
+                                <div><label class="kite-label">Auto Square-Off (IST)</label><input type="text" id="pq-squareoff" class="kite-input" value="15:15:00"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>🛡️ Stop-Loss, Target &amp; Trailing</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">ATR Period</label><input type="number" id="pq-atr-period" class="kite-input" value="14"></div>
+                                <div><label class="kite-label">Stop-Loss (ATR Mult)</label><input type="number" id="pq-sl-atr-mult" class="kite-input" value="1.2" step="0.1"></div>
+                                <div><label class="kite-label">Target (ATR Mult)</label><input type="number" id="pq-target-atr-mult" class="kite-input" value="2.4" step="0.1"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-trailing-sl" checked> <span>Enable Multi-Stage Trailing SL</span></label>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card" style="margin-bottom:14px;">
+                            <div class="kite-card-header"><h4>🎯 Options Buying &amp; Selling Controls</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-opt-buy-enabled" checked> <span>Enable Sniper Option Buying</span></label>
+                                <div><label class="kite-label">Buy Strike Mode</label>
+                                    <select id="pq-opt-buy-strike" class="kite-input"><option value="ATM">ATM (Delta ~0.50)</option><option value="1_ITM">1-ITM (Delta ~0.65)</option></select>
+                                </div>
+                                <div><label class="kite-label">Option Buy Hard SL (%)</label><input type="number" id="pq-opt-buy-sl" class="kite-input" value="32.0" step="1.0"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-opt-sell-enabled" checked> <span>Enable Range Option Selling</span></label>
+                                <div><label class="kite-label">Sell Target Delta</label><input type="number" id="pq-opt-sell-delta" class="kite-input" value="0.18" step="0.01"></div>
+                                <div><label class="kite-label">Sell Per-Leg SL (%)</label><input type="number" id="pq-opt-sell-leg-sl" class="kite-input" value="25.0" step="1.0"></div>
+                                <div><label class="kite-label">Max VIX for Naked Buy</label><input type="number" id="pq-opt-vix-max" class="kite-input" value="20.0" step="0.5"></div>
+                                <div><label class="kite-label">Options Exit Time (IST)</label><input type="text" id="pq-opt-exit" class="kite-input" value="15:10:00"></div>
+                            </div>
+                        </div>
+
+                        <div class="kite-config-card">
+                            <div class="kite-card-header"><h4>🧱 Live-Market Resilience &amp; Restart Guards</h4></div>
+                            <div class="kite-grid-2" style="gap:12px; padding:12px;">
+                                <div><label class="kite-label">Max Stale Tick Age (sec)</label><input type="number" id="pq-max-tick-age" class="kite-input" value="10" min="2" max="60"></div>
+                                <label class="kite-toggle-row"><input type="checkbox" id="pq-hist-catchup" checked> <span>Auto Historical Catch-Up on Gaps</span></label>
+                                <div><label class="kite-label">Recovery Fallback SL (%)</label><input type="number" id="pq-sl-fallback" class="kite-input" value="1.5" step="0.1"></div>
                             </div>
                         </div>
                     </div>
