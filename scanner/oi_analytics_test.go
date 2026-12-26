@@ -114,3 +114,48 @@ func TestBuildOptionChainAView_StockWorksAfterHours(t *testing.T) {
 		t.Fatalf("expected descending sort starting at 1520, got %.0f", view.Rows[0].StrikePrice)
 	}
 }
+
+func TestBuildThreeStrikeView_IntervalAlignment(t *testing.T) {
+	loc := data.ISTLocation
+	exp := time.Date(2026, 12, 31, 0, 0, 0, 0, loc)
+	var snaps []data.FOStrikeOISnapshot
+	// Generate 1m snapshots from 09:16 to 09:24
+	for m := 16; m <= 24; m++ {
+		ts := time.Date(2026, 12, 24, 9, m, 0, 0, loc)
+		for _, strike := range []float64{25200, 25250, 25300} {
+			snaps = append(snaps, data.FOStrikeOISnapshot{
+				Symbol:       "NIFTY",
+				ExpiryDate:   exp,
+				StrikePrice:  strike,
+				CallOIChange: int64(m * 10000),
+				PutOIChange:  int64(m * 12000),
+				SpotPrice:    25260,
+				SnapshotTime: ts,
+			})
+		}
+	}
+
+	// 3m interval MUST start at 09:18 (then 09:21, 09:24), NOT 09:16
+	view3 := BuildThreeStrikeView("NIFTY", "2026-12-24", "", 25200, 3, snaps, []string{"2026-12-24"})
+	if len(view3.IntradayRows) != 3 {
+		t.Fatalf("3m: expected 3 intraday rows (09:18, 09:21, 09:24), got %d", len(view3.IntradayRows))
+	}
+	want3 := []string{"09:24", "09:21", "09:18"}
+	for i, w := range want3 {
+		if view3.IntradayRows[i].Time != w {
+			t.Errorf("3m row[%d]: got %s, want %s", i, view3.IntradayRows[i].Time, w)
+		}
+	}
+
+	// 1m interval MUST start at 09:16 (last in newest-first order)
+	view1 := BuildThreeStrikeView("NIFTY", "2026-12-24", "", 25200, 1, snaps, []string{"2026-12-24"})
+	if len(view1.IntradayRows) != 9 || view1.IntradayRows[len(view1.IntradayRows)-1].Time != "09:16" {
+		t.Fatalf("1m: expected 9 rows ending/starting at 09:16, got %d (%v)", len(view1.IntradayRows), view1.IntradayRows[len(view1.IntradayRows)-1].Time)
+	}
+
+	// 5m interval MUST start at 09:20
+	view5 := BuildThreeStrikeView("NIFTY", "2026-12-24", "", 25200, 5, snaps, []string{"2026-12-24"})
+	if len(view5.IntradayRows) != 1 || view5.IntradayRows[0].Time != "09:20" {
+		t.Fatalf("5m: expected 1 row at 09:20, got %+v", view5.IntradayRows)
+	}
+}

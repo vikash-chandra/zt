@@ -8805,7 +8805,7 @@
                                     <div
                                         style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; background: rgba(255,255,255,0.015); padding: 0.55rem 0.8rem; border-radius: 6px; border: 1px solid var(--border-color);">
                                         <div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
-                                            <select id="ioi-3s-symbol" onchange="fetchIndexOIThreeStrike()"
+                                            <select id="ioi-3s-symbol" onchange="onIndexOISymbolChange(this.value, fetchIndexOIThreeStrike)"
                                                 style="background: var(--bg-surface); border: 1px solid var(--border-color); color: var(--text-primary); padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.75rem; font-weight: 700;">
                                                 <option value="NIFTY">NIFTY</option>
                                                 <option value="BANKNIFTY">BANK NIFTY</option>
@@ -32080,6 +32080,25 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
             if (v === 'Strong Resistance') return 'ioi-rk-call-1';
             if (v === 'Resistance') return 'ioi-rk-call-2';
             return '';
+        }
+
+        function onIndexOISymbolChange(symVal, loaderFn) {
+            if (typeof loaderFn === 'function') loaderFn();
+            const map = {
+                'NIFTY': 'NIFTY 50',
+                'NIFTY 50': 'NIFTY 50',
+                'BANKNIFTY': 'NIFTY BANK',
+                'NIFTY BANK': 'NIFTY BANK',
+                'SENSEX': 'BSE SENSEX',
+                'BSE SENSEX': 'BSE SENSEX',
+                'FINNIFTY': 'FINNIFTY',
+                'MIDCPNIFTY': 'MIDCPNIFTY'
+            };
+            const chartSym = map[(symVal || '').toUpperCase().trim()] || symVal;
+            if (chartSym && typeof selectOptionsIndex === 'function') {
+                const chip = document.querySelector(`.index-chip-btn[data-index="${chartSym}"]`);
+                selectOptionsIndex(chartSym, chip || null);
+            }
         }
 
         async function fetchIndexOIThreeStrike() {

@@ -648,18 +648,47 @@ func BuildThreeStrikeView(
 	}
 	resp.Ladder = ladder
 
-	// Intraday Change in OI table sampled every intervalMins up to selectedTS
-	var lastSampled time.Time
-	var prevDiff int64
-	hasPrev := false
+	// Intraday Change in OI table aligned to 09:15 + k*intervalMins (1m starts 09:16, 3m starts 09:18, 5m starts 09:20)
+	type slotEntry struct {
+		slot int
+		ts   time.Time
+	}
+	var sampledTimes []time.Time
+	var currentSlot *slotEntry
+	flushSlot := func(se *slotEntry) {
+		if se == nil {
+			return
+		}
+		// Ensure the slot boundary time (09:15 + slot*intervalMins) has been reached by selectedTS
+		slotEndMin := 9*60 + 15 + se.slot*intervalMins
+		slotEndTS := time.Date(se.ts.Year(), se.ts.Month(), se.ts.Day(), slotEndMin/60, slotEndMin%60, 0, 0, se.ts.Location())
+		if !selectedTS.Before(slotEndTS) {
+			sampledTimes = append(sampledTimes, se.ts)
+		}
+	}
 	for _, t := range times {
 		if t.After(selectedTS) {
 			break
 		}
-		if !lastSampled.IsZero() && t.Sub(lastSampled) < time.Duration(intervalMins)*time.Minute-15*time.Second {
+		minsFromOpen := (t.Hour()*60 + t.Minute()) - (9*60 + 15)
+		if minsFromOpen < 1 {
 			continue
 		}
-		lastSampled = t
+		slot := ((minsFromOpen - 1) / intervalMins) + 1
+		if currentSlot == nil {
+			currentSlot = &slotEntry{slot: slot, ts: t}
+		} else if slot != currentSlot.slot {
+			flushSlot(currentSlot)
+			currentSlot = &slotEntry{slot: slot, ts: t}
+		} else {
+			currentSlot.ts = t
+		}
+	}
+	flushSlot(currentSlot)
+
+	var prevDiff int64
+	hasPrev := false
+	for _, t := range sampledTimes {
 		rowsAtT := tsMap[t.Unix()]
 		mAtT := make(map[float64]data.FOStrikeOISnapshot, len(rowsAtT))
 		for _, r := range rowsAtT {
