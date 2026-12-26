@@ -159,3 +159,34 @@ func TestBuildThreeStrikeView_IntervalAlignment(t *testing.T) {
 		t.Fatalf("5m: expected 1 row at 09:20, got %+v", view5.IntradayRows)
 	}
 }
+
+func TestBuildThreeStrikeView_NoDuplicateStrikes(t *testing.T) {
+	loc := data.ISTLocation
+	ts := time.Date(2026, 12, 24, 10, 0, 0, 0, loc)
+	nearExp := time.Date(2026, 12, 31, 0, 0, 0, 0, loc)
+	farExp := time.Date(2027, 1, 28, 0, 0, 0, 0, loc)
+
+	// Simulate duplicate StrikePrice rows at the same timestamp (e.g. near + far expiry)
+	snaps := []data.FOStrikeOISnapshot{
+		{Symbol: "NIFTY", ExpiryDate: farExp, StrikePrice: 25200, CallOI: 1000, PutOI: 2000, SpotPrice: 25260, SnapshotTime: ts},
+		{Symbol: "NIFTY", ExpiryDate: nearExp, StrikePrice: 25200, CallOI: 50000, PutOI: 70000, SpotPrice: 25260, SnapshotTime: ts},
+		{Symbol: "NIFTY", ExpiryDate: nearExp, StrikePrice: 25250, CallOI: 40000, PutOI: 60000, SpotPrice: 25260, SnapshotTime: ts},
+		{Symbol: "NIFTY", ExpiryDate: nearExp, StrikePrice: 25250, CallOI: 30000, PutOI: 50000, SpotPrice: 25260, SnapshotTime: ts},
+		{Symbol: "NIFTY", ExpiryDate: nearExp, StrikePrice: 25300, CallOI: 80000, PutOI: 30000, SpotPrice: 25260, SnapshotTime: ts},
+	}
+
+	view := BuildThreeStrikeView("NIFTY", "2026-12-24", "", 25200, 3, snaps, []string{"2026-12-24"})
+	if len(view.Ladder) != 3 {
+		t.Fatalf("expected 3 unique strikes in Ladder, got %d: %+v", len(view.Ladder), view.Ladder)
+	}
+	seen := make(map[float64]bool)
+	for _, row := range view.Ladder {
+		if seen[row.StrikePrice] {
+			t.Fatalf("duplicate strike %.0f found in Ladder", row.StrikePrice)
+		}
+		seen[row.StrikePrice] = true
+		if row.StrikePrice == 25200 && row.NetOI != 20000 {
+			t.Fatalf("expected nearest expiry 25200 NetOI=20000, got %d", row.NetOI)
+		}
+	}
+}

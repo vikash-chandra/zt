@@ -431,7 +431,39 @@ func groupSnapshotsByTimestamp(history []data.FOStrikeOISnapshot) ([]time.Time, 
 		tsMap[key] = append(tsMap[key], s)
 	}
 	sort.Slice(times, func(i, j int) bool { return times[i].Before(times[j]) })
+	for k, rows := range tsMap {
+		tsMap[k] = dedupeRowsByStrike(rows)
+	}
 	return times, tsMap
+}
+
+// dedupeRowsByStrike ensures each timestamp bucket has at most one snapshot per StrikePrice,
+// preferring the nearest expiry and higher total OI when multiple rows exist at the same timestamp.
+func dedupeRowsByStrike(rows []data.FOStrikeOISnapshot) []data.FOStrikeOISnapshot {
+	if len(rows) <= 1 {
+		return rows
+	}
+	byStrike := make(map[float64]data.FOStrikeOISnapshot, len(rows))
+	for _, r := range rows {
+		existing, ok := byStrike[r.StrikePrice]
+		if !ok {
+			byStrike[r.StrikePrice] = r
+			continue
+		}
+		rExp := r.ExpiryDate
+		eExp := existing.ExpiryDate
+		if (!rExp.IsZero() && eExp.IsZero()) || (!rExp.IsZero() && !eExp.IsZero() && rExp.Before(eExp)) {
+			byStrike[r.StrikePrice] = r
+		} else if rExp.Equal(eExp) && (r.CallOI+r.PutOI) > (existing.CallOI+existing.PutOI) {
+			byStrike[r.StrikePrice] = r
+		}
+	}
+	out := make([]data.FOStrikeOISnapshot, 0, len(byStrike))
+	for _, r := range byStrike {
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].StrikePrice < out[j].StrikePrice })
+	return out
 }
 
 // buildOneMinuteReplayTimes generates 1-minute HH:MM slots starting at 09:16 IST through the last snapshot
