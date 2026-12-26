@@ -333,3 +333,74 @@ func TestOIBreakoutEngine_CallRulesAndLimits(t *testing.T) {
 		}
 	})
 }
+
+func TestOIBreakout_RuleBreakingAndConfig(t *testing.T) {
+	baseDay := time.Date(2026, 12, 24, 9, 20, 0, 0, data.ISTLocation)
+	mkCandle := func(minOffset int, o, h, l, c float64) *data.Candle {
+		return &data.Candle{
+			Time:  baseDay.Add(time.Duration(minOffset) * time.Minute),
+			Open:  o,
+			High:  h,
+			Low:   l,
+			Close: c,
+		}
+	}
+
+	oiBear := &mockOIProvider{pass: true, reason: "3-Strike Cond3 Bearish: -16L", sum: -1600000, latest: -1600000}
+	oiBull := &mockOIProvider{pass: true, reason: "3-Strike Cond3 Bullish: +18L", sum: 1800000, latest: 1800000}
+	oiFail := &mockOIProvider{pass: false, reason: "OI neutral"}
+
+	// 1. PE Direct Breakdown: Green candle closing below lowerStrike MUST NOT trigger PE_BREAKDOWN
+	eng := NewOIBreakoutEngine(DefaultOIBreakoutConfig("NIFTY 50"))
+	_ = eng.On1mCandleClose(mkCandle(1, 25820, 25835, 25805, 25810), oiBear)
+	if sig := eng.On1mCandleClose(mkCandle(2, 25785, 25798, 25780, 25795), oiBear); sig != nil {
+		t.Fatalf("expected nil on Green candle below lowerStrike, got %+v", sig)
+	}
+
+	// 2. PE Direct Breakdown: Red candle closing below lowerStrike with Bearish OI MUST trigger directly without retracement
+	eng2 := NewOIBreakoutEngine(DefaultOIBreakoutConfig("NIFTY 50"))
+	_ = eng2.On1mCandleClose(mkCandle(1, 25820, 25835, 25805, 25810), oiBear)
+	sig2 := eng2.On1mCandleClose(mkCandle(2, 25805, 25808, 25790, 25792), oiBear)
+	if sig2 == nil || sig2.OptionType != "PE" || sig2.SetupName != "PE_BREAKDOWN" {
+		t.Fatalf("expected direct PE_BREAKDOWN, got %+v", sig2)
+	}
+
+	// 3. PE -N Retracement: >50pt excursion below lowerStrike aborts retracement
+	eng3 := NewOIBreakoutEngine(DefaultOIBreakoutConfig("NIFTY 50"))
+	_ = eng3.On1mCandleClose(mkCandle(1, 25820, 25835, 25805, 25810), oiFail)
+	_ = eng3.On1mCandleClose(mkCandle(2, 25805, 25808, 25790, 25792), oiFail) // Arms putBelowArmed
+	_ = eng3.On1mCandleClose(mkCandle(3, 25792, 25795, 25740, 25745), oiBear) // -60 pts below 25800 -> aborts
+	_ = eng3.On1mCandleClose(mkCandle(4, 25745, 25802, 25745, 25798), oiBear) // Bounce
+	if sig3 := eng3.On1mCandleClose(mkCandle(5, 25798, 25800, 25785, 25788), oiBear); sig3 != nil && sig3.SetupName == "PE_RETRACE_1" {
+		t.Fatalf("expected PE_RETRACE_1 aborted after >50pt excursion, got %+v", sig3)
+	}
+
+	// 4. CE Direct Breakout MUST NOT trigger without +N retracement, even with strong Bullish OI
+	eng4 := NewOIBreakoutEngine(DefaultOIBreakoutConfig("NIFTY 50"))
+	_ = eng4.On1mCandleClose(mkCandle(1, 25860, 25885, 25855, 25880), oiBull) // Box 25800-25900
+	if sig4 := eng4.On1mCandleClose(mkCandle(2, 25880, 25915, 25878, 25912), oiBull); sig4 != nil {
+		t.Fatalf("expected nil on direct CE breakout (retracement mandatory), got %+v", sig4)
+	}
+	_ = eng4.On1mCandleClose(mkCandle(3, 25912, 25914, 25895, 25898), oiBull) // Pullback leg
+	if sigRed := eng4.On1mCandleClose(mkCandle(4, 25910, 25912, 25901, 25904), oiBull); sigRed != nil {
+		t.Fatalf("expected nil on Red candle close above upperStrike, got %+v", sigRed)
+	}
+	sigCE := eng4.On1mCandleClose(mkCandle(5, 25904, 25918, 25902, 25915), oiBull) // Green close > 25900
+	if sigCE == nil || sigCE.OptionType != "CE" || sigCE.SetupName != "CE_RETRACE_1" {
+		t.Fatalf("expected CE_RETRACE_1 after mandatory pullback + Green close, got %+v", sigCE)
+	}
+
+	// 5. Config Inversion & Time Window Guard
+	invCfg := DefaultOIBreakoutConfig("NIFTY 50")
+	invCfg.InvertOptionType = true
+	invCfg.TradeStartTime = "09:30:00"
+	eng5 := NewOIBreakoutEngine(invCfg)
+	_ = eng5.On1mCandleClose(mkCandle(1, 25820, 25835, 25805, 25810), oiBear)
+	if earlySig := eng5.On1mCandleClose(mkCandle(2, 25805, 25808, 25790, 25792), oiBear); earlySig != nil {
+		t.Fatalf("expected nil before configured TradeStartTime 09:30:00, got %+v", earlySig)
+	}
+	sigInv := eng5.On1mCandleClose(mkCandle(12, 25805, 25808, 25790, 25792), oiBear)
+	if sigInv == nil || sigInv.OptionType != "CE" || sigInv.SetupName != "PE_BREAKDOWN_INV" {
+		t.Fatalf("expected inverted PE_BREAKDOWN_INV -> CE, got %+v", sigInv)
+	}
+}

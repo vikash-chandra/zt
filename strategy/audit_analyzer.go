@@ -5848,7 +5848,15 @@ func (a *AuditAnalyzer) replayOptionsOIBreakout(ctx context.Context, symbol, dat
 			if dbCfg.OICEBMinBodyPct > 0 {
 				engCfg.ResistanceMinBodyPct = dbCfg.OICEBMinBodyPct
 			}
-			if dbCfg.LastNewTradeTime != "" {
+			if dbCfg.OIReentryCooldownCandles >= 0 {
+				engCfg.ReentryCooldownCandles = dbCfg.OIReentryCooldownCandles
+			}
+			if dbCfg.OITradeStartTime != "" {
+				engCfg.TradeStartTime = data.NormalizeTimeHHMMSS(dbCfg.OITradeStartTime)
+			}
+			if dbCfg.OILastNewTradeTime != "" {
+				engCfg.LastNewTradeTime = data.NormalizeTimeHHMMSS(dbCfg.OILastNewTradeTime)
+			} else if dbCfg.LastNewTradeTime != "" {
 				engCfg.LastNewTradeTime = data.NormalizeTimeHHMMSS(dbCfg.LastNewTradeTime)
 			}
 			engCfg.InvertOptionType = dbCfg.OIInvertOption
