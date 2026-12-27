@@ -25323,13 +25323,18 @@
             const trades = (data && data.trades) ? data.trades : [];
             if (cBox) {
                 if (!cands.length) {
-                    cBox.innerHTML = '<tr><td colspan="6" style="color:var(--text-muted); padding:8px;">Click "Run Positional Scan Now" to evaluate Nifty 50 / F&amp;O leaders on 20D Breakout + 200 EMA.</td></tr>';
+                    cBox.innerHTML = '<tr><td colspan="8" style="color:var(--text-muted); padding:8px;">Click "Run Positional Scan Now" to evaluate Nifty 50 / F&amp;O leaders on 20D Breakout + 200 EMA.</td></tr>';
                 } else {
                     cBox.innerHTML = cands.map(c => {
-                        const badge = c.qualified
-                            ? '<span style="color:#10b981; font-weight:700;">✅ QUALIFIED</span>'
-                            : '<span style="color:var(--text-muted);">SKIPPED</span>';
-                        return `<tr style="border-bottom:1px solid var(--border-color);"><td><strong>${c.symbol}</strong></td><td>₹${Number(c.close||0).toFixed(2)}</td><td>₹${Number(c.high_20d||0).toFixed(2)}</td><td>₹${Number(c.ema_200||0).toFixed(2)}</td><td>${Number(c.volume_ratio||0).toFixed(2)}x</td><td>${badge} <span style="font-size:0.7rem; color:var(--text-muted);">${c.reason||''}</span></td></tr>`;
+                        let badge = '<span style="color:var(--text-muted);">⚪ SKIP</span>';
+                        if (c.qualified || c.trade_action === 'BUY_CNC') {
+                            badge = '<span style="color:#10b981; font-weight:800;">🟢 BUY CNC</span>';
+                        } else if (c.trade_action === 'WATCH_BREAKOUT') {
+                            badge = '<span style="color:#f59e0b; font-weight:700;">⏳ WATCH</span>';
+                        }
+                        const entryVal = Number(c.suggested_entry || 0) > 0 ? `₹${Number(c.suggested_entry).toFixed(2)}` : '—';
+                        const slVal = Number(c.suggested_sl || 0) > 0 ? `₹${Number(c.suggested_sl).toFixed(2)}` : '—';
+                        return `<tr style="border-bottom:1px solid var(--border-color);"><td><strong>${c.symbol}</strong></td><td>₹${Number(c.close||0).toFixed(2)}</td><td>₹${Number(c.high_20d||0).toFixed(2)}</td><td>₹${Number(c.ema_200||0).toFixed(2)}</td><td>${Number(c.volume_ratio||0).toFixed(2)}x</td><td><strong>${entryVal}</strong></td><td style="color:#ef4444;">${slVal}</td><td>${badge} <span style="font-size:0.7rem; color:var(--text-muted);">${c.reason||''}</span></td></tr>`;
                     }).join('');
                 }
             }
@@ -31956,8 +31961,8 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                     <div style="font-size:0.75rem; font-weight:700; margin-bottom:4px; color:#a855f7;">1. Selected &amp; Evaluated Positional Stocks (20D Breakout + &gt;200 EMA + Vol)</div>
                                     <div style="max-height:180px; overflow-y:auto; border:1px solid var(--border-color); border-radius:6px;">
                                         <table style="width:100%; border-collapse:collapse; font-size:0.74rem;">
-                                            <thead><tr style="text-align:left; background:var(--bg-surface); border-bottom:1px solid var(--border-color);"><th>Symbol</th><th>Close</th><th>20D High</th><th>200 EMA</th><th>Vol</th><th>Verdict / Reason</th></tr></thead>
-                                            <tbody id="pq-pos-candidates-body"><tr><td colspan="6" style="color:var(--text-muted); padding:8px;">Loading...</td></tr></tbody>
+                                            <thead><tr style="text-align:left; background:var(--bg-surface); border-bottom:1px solid var(--border-color);"><th>Symbol</th><th>Close</th><th>20D High</th><th>200 EMA</th><th>Vol</th><th>Entry / Trigger</th><th>Initial SL</th><th>Action &amp; Reason</th></tr></thead>
+                                            <tbody id="pq-pos-candidates-body"><tr><td colspan="8" style="color:var(--text-muted); padding:8px;">Loading...</td></tr></tbody>
                                         </table>
                                     </div>
                                 </div>
