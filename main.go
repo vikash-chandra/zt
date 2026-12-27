@@ -4911,17 +4911,21 @@ func (tb *TradingBot) RunProQuantPositionalScanAsOf(ctx context.Context, targetD
 			})
 			continue
 		}
-		daily := make([]data.Candle, len(hist))
-		for idx, h := range hist {
-			daily[idx] = data.Candle{
+		daily := make([]data.Candle, 0, len(hist))
+		for _, h := range hist {
+			tIST := data.NormalizeToIST(h.Date)
+			if tIST.After(nowIST) {
+				continue
+			}
+			daily = append(daily, data.Candle{
 				Token:  token,
-				Time:   data.NormalizeToIST(h.Date),
+				Time:   tIST,
 				Open:   h.Open,
 				High:   h.High,
 				Low:    h.Low,
 				Close:  h.Close,
 				Volume: int64(h.Volume),
-			}
+			})
 		}
 		dailyBySym[sym] = daily
 		cand := strategy.EvaluatePositionalCandidate(sym, daily, 0, cfg, nowIST)
@@ -5017,7 +5021,7 @@ func (tb *TradingBot) RunProQuantPositionalScanAsOf(ctx context.Context, targetD
 		_, _ = tb.db.UpsertProQuantPositionalTrade(ctx, tr)
 	}
 
-	if tb.positionalCache != nil {
+	if allowTradeExecution && tb.positionalCache != nil {
 		tb.positionalCache.SetScanResult(candidates, nowIST)
 	}
 	updatedTrades, _ := tb.db.GetProQuantPositionalTrades(ctx, 100)

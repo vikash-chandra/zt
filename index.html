@@ -25359,10 +25359,7 @@
             const dateInput = document.getElementById('quant-scanner-date-input');
             const selectedDate = targetDate !== undefined ? targetDate : (dateInput?.value || '');
             if (badge) {
-                badge.textContent = selectedDate ? `Evaluating As-Of: ${selectedDate}` : 'Live / Latest Positional Scan';
-            }
-            if (cBox.dataset.hasRows !== '1') {
-                cBox.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:1rem; color:var(--text-muted);">⏳ Loading positional data...</td></tr>';
+                badge.textContent = selectedDate ? `⏳ Loading As-Of: ${selectedDate}...` : '⏳ Loading Live Scan...';
             }
             pqPosInFlight = true;
             try {
@@ -25370,10 +25367,12 @@
                 const res = await fetch(url);
                 const data = await res.json();
                 renderProQuantPositionalTables(data);
-            } catch (err) {
-                if (cBox.dataset.hasRows !== '1') {
-                    cBox.innerHTML = `<tr><td colspan="8" style="text-align:center; color:#ef4444; padding:1rem;">Error: ${err.message}</td></tr>`;
+                if (badge) {
+                    const effDate = (data && data.last_scan) ? String(data.last_scan).slice(0, 10) : selectedDate;
+                    badge.textContent = effDate ? `Evaluated As-Of: ${effDate}` : 'Live / Latest Positional Scan';
                 }
+            } catch (err) {
+                if (badge) badge.textContent = `Error: ${err.message}`;
             } finally {
                 pqPosInFlight = false;
             }
