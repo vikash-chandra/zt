@@ -239,6 +239,25 @@ func (d *Database) InitSchema() error {
 		PRIMARY KEY (category, config_key)
 	);
 
+	CREATE TABLE IF NOT EXISTS pro_quant_positional_trades (
+		id SERIAL PRIMARY KEY,
+		symbol VARCHAR(32) NOT NULL,
+		side VARCHAR(8) NOT NULL DEFAULT 'BUY',
+		entry_date TIMESTAMPTZ NOT NULL,
+		entry_price DOUBLE PRECISION NOT NULL,
+		quantity INT NOT NULL,
+		stop_loss DOUBLE PRECISION NOT NULL,
+		trailing_sl DOUBLE PRECISION NOT NULL,
+		highest_close DOUBLE PRECISION NOT NULL,
+		current_price DOUBLE PRECISION NOT NULL,
+		unrealized_pnl DOUBLE PRECISION NOT NULL DEFAULT 0,
+		realized_pnl DOUBLE PRECISION NOT NULL DEFAULT 0,
+		status VARCHAR(16) NOT NULL DEFAULT 'OPEN',
+		exit_reason TEXT DEFAULT '',
+		paper_mode BOOLEAN NOT NULL DEFAULT TRUE,
+		updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+	);
+
 	CREATE TABLE IF NOT EXISTS quant_scanner_results (
 		id SERIAL PRIMARY KEY,
 		scan_date DATE NOT NULL DEFAULT CURRENT_DATE,

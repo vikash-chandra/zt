@@ -802,6 +802,7 @@ type TradingBot struct {
 	volumeSurgeScanner                 *scanner.VolumeSurgeScanner
 	foAnalyzer                         *scanner.FOAnalyzer
 	proQuantEngine                     *strategy.ProQuantEngine
+	positionalCache                    *strategy.PositionalStateCache
 	ifpMu                              sync.RWMutex
 	foLastFetch                        map[string]time.Time
 	futLastFetch                       time.Time
@@ -1002,6 +1003,7 @@ func NewTradingBot(cfg *config.Settings) (*TradingBot, error) {
 	bot.volumeSurgeScanner = scanner.NewVolumeSurgeScanner(db, logger.Logger)
 	bot.foAnalyzer = scanner.NewFOAnalyzer(db, logger.Logger)
 	bot.proQuantEngine = strategy.NewProQuantEngine(logger.Logger, strategy.DefaultProQuantConfig())
+	bot.positionalCache = strategy.NewPositionalStateCache()
 	bot.initOIOptionsSubsystem()
 	go func() {
 		initCtx, initCancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -4144,6 +4146,8 @@ func (tb *TradingBot) startWebDashboard() {
 	mux.HandleFunc("/api/scanner/dates", tb.handleScannerDates)
 	mux.HandleFunc("/api/scanner/run", tb.handleScannerRun)
 	mux.HandleFunc("/api/pro-quant/verdicts", tb.handleProQuantVerdicts)
+	mux.HandleFunc("/api/pro-quant/positional", tb.handleProQuantPositional)
+	mux.HandleFunc("/api/pro-quant/positional/scan", tb.handleProQuantPositionalScan)
 	mux.HandleFunc("/api/seeder/status", tb.handleSeederStatus)
 	mux.HandleFunc("/api/seeder/run", tb.handleSeederRun)
 	mux.HandleFunc("/api/seeder/verify-fo-candles", tb.handleSeederVerifyFOCandles)
@@ -4839,4 +4843,156 @@ func (tb *TradingBot) evaluateProQuantOnCandleClose(symbol string, candle *data.
 		"paper_mode": isPaper,
 		"reason":     verdict.Reason,
 	})
+}
+
+// RunProQuantPositionalScan scans top liquid NSE leaders on daily candles, updates open CNC trailing SLs,
+// and opens new Paper (or Live) Positional CNC trades for qualifying breakouts.
+func (tb *TradingBot) RunProQuantPositionalScan(ctx context.Context) ([]strategy.PositionalCandidate, []data.ProQuantPositionalTradeRecord, error) {
+	if tb.proQuantEngine == nil {
+		return nil, nil, fmt.Errorf("proQuantEngine not initialized")
+	}
+	cfg := tb.proQuantEngine.GetConfig()
+	nowIST := data.NowIST()
+	isPaper := cfg.PaperMode || tb.cfg == nil || !tb.cfg.LiveTrading
+
+	universe := []string{
+		"RELIANCE", "HDFCBANK", "ICICIBANK", "SBIN", "TCS",
+		"INFY", "LT", "BHARTIARTL", "ITC", "AXISBANK",
+		"KOTAKBANK", "SUNPHARMA", "MARUTI", "TITAN", "BAJFINANCE",
+	}
+
+	existingTrades, _ := tb.db.GetProQuantPositionalTrades(ctx, 100)
+	openBySymbol := make(map[string]bool)
+	for _, tr := range existingTrades {
+		if tr.Status == "OPEN" {
+			openBySymbol[tr.Symbol] = true
+		}
+	}
+
+	var candidates []strategy.PositionalCandidate
+	dailyBySym := make(map[string][]data.Candle)
+	for _, sym := range universe {
+		if tb.kiteClient == nil || tb.securityMaster == nil {
+			continue
+		}
+		token, tokErr := tb.securityMaster.GetInstrumentToken(sym)
+		if tokErr != nil || token == 0 {
+			continue
+		}
+		from := nowIST.AddDate(0, 0, -340)
+		hist, err := tb.kiteClient.GetHistoricalData(int(token), "day", from, nowIST, false, false)
+		if err != nil || len(hist) == 0 {
+			continue
+		}
+		daily := make([]data.Candle, len(hist))
+		for idx, h := range hist {
+			daily[idx] = data.Candle{
+				Token:  token,
+				Time:   data.NormalizeToIST(h.Date),
+				Open:   h.Open,
+				High:   h.High,
+				Low:    h.Low,
+				Close:  h.Close,
+				Volume: int64(h.Volume),
+			}
+		}
+		dailyBySym[sym] = daily
+		cand := strategy.EvaluatePositionalCandidate(sym, daily, 0, cfg, nowIST)
+		candidates = append(candidates, cand)
+
+		if cand.Qualified && !openBySymbol[sym] {
+			entryPrice := cand.Close
+			if quotes, qErr := tb.kiteClient.GetQuote("NSE:" + sym); qErr == nil {
+				if q, ok := quotes["NSE:"+sym]; ok && q.LastPrice > 0 {
+					entryPrice = q.LastPrice
+				}
+			}
+			sl := entryPrice - 2.0*cand.ATR14
+			if sl <= 0 || sl >= entryPrice {
+				sl = entryPrice * 0.96
+			}
+			riskAmt := 100000.0 * (cfg.RiskPerTradePct / 100.0)
+			if tb.cfg != nil && tb.cfg.InitialCapital > 0 {
+				riskAmt = tb.cfg.InitialCapital * (cfg.RiskPerTradePct / 100.0)
+			}
+			qty := int(riskAmt / (entryPrice - sl))
+			if qty < 1 {
+				qty = 1
+			}
+			rec := data.ProQuantPositionalTradeRecord{
+				Symbol:       sym,
+				Side:         "BUY",
+				EntryDate:    nowIST,
+				EntryPrice:   entryPrice,
+				Quantity:     qty,
+				StopLoss:     sl,
+				TrailingSL:   sl,
+				HighestClose: entryPrice,
+				CurrentPrice: entryPrice,
+				Status:       "OPEN",
+				PaperMode:    isPaper,
+				UpdatedAt:    nowIST,
+			}
+			if _, err := tb.db.UpsertProQuantPositionalTrade(ctx, rec); err == nil {
+				openBySymbol[sym] = true
+			}
+		}
+	}
+
+	// Update OPEN positional trades with latest prices & trailing SL
+	for _, tr := range existingTrades {
+		if tr.Status != "OPEN" {
+			continue
+		}
+		latestPrice := tr.CurrentPrice
+		if tb.kiteClient != nil {
+			if quotes, qErr := tb.kiteClient.GetQuote("NSE:" + tr.Symbol); qErr == nil {
+				if q, ok := quotes["NSE:"+tr.Symbol]; ok && q.LastPrice > 0 {
+					latestPrice = q.LastPrice
+				}
+			}
+		}
+		var atr14, ema20 float64
+		if daily, ok := dailyBySym[tr.Symbol]; ok && len(daily) > 20 {
+			ind := strategy.NewIndicators(nil, 20, 14, 20)
+			atrSeries := ind.CalculateATR(daily)
+			closes := make([]float64, len(daily))
+			for i, c := range daily {
+				closes[i] = c.Close
+			}
+			ema20Series := ind.CalculateEMA(closes, 20)
+			atr14 = atrSeries[len(atrSeries)-1]
+			ema20 = ema20Series[len(ema20Series)-1]
+		}
+		st := strategy.PositionalTrade{
+			ID:           tr.ID,
+			Symbol:       tr.Symbol,
+			Side:         tr.Side,
+			EntryDate:    tr.EntryDate,
+			EntryPrice:   tr.EntryPrice,
+			Quantity:     tr.Quantity,
+			StopLoss:     tr.StopLoss,
+			TrailingSL:   tr.TrailingSL,
+			HighestClose: tr.HighestClose,
+			CurrentPrice: tr.CurrentPrice,
+			Status:       tr.Status,
+			PaperMode:    tr.PaperMode,
+		}
+		strategy.UpdatePositionalTrade(&st, latestPrice, atr14, ema20, nowIST)
+		tr.TrailingSL = st.TrailingSL
+		tr.HighestClose = st.HighestClose
+		tr.CurrentPrice = st.CurrentPrice
+		tr.UnrealizedPnL = st.UnrealizedPnL
+		tr.RealizedPnL = st.RealizedPnL
+		tr.Status = st.Status
+		tr.ExitReason = st.ExitReason
+		tr.UpdatedAt = nowIST
+		_, _ = tb.db.UpsertProQuantPositionalTrade(ctx, tr)
+	}
+
+	if tb.positionalCache != nil {
+		tb.positionalCache.SetScanResult(candidates, nowIST)
+	}
+	updatedTrades, _ := tb.db.GetProQuantPositionalTrades(ctx, 100)
+	return candidates, updatedTrades, nil
 }

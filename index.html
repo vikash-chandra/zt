@@ -24812,6 +24812,8 @@
                 fetchSectorDefinitions();
             } else if (tabName === 'timeframes' && typeof renderTabTimeframesSettings === 'function') {
                 renderTabTimeframesSettings();
+            } else if (tabName === 'pro-quant' && typeof loadProQuantPositional === 'function') {
+                loadProQuantPositional();
             }
         }
 
@@ -25280,6 +25282,70 @@
             { key: "OTHERS", name: "Others", shortLabel: "Others", desc: "Special / discretionary custom momentum candidates", defaultRank: 12, defaultShift: 0.0, defaultSize: 5 },
             { key: "VOLUME_SPIKE", name: "Volume Spike (20D)", shortLabel: "VolSpike", desc: "Auto-select live 20-Day volume spike alerts for trading", defaultRank: 13, defaultShift: 0.0, defaultSize: 10 }
         ];
+
+        async function loadProQuantPositional() {
+            const cBox = document.getElementById('pq-pos-candidates-body');
+            const tBox = document.getElementById('pq-pos-trades-body');
+            if (!cBox || !tBox) return;
+            try {
+                const res = await fetch('/api/pro-quant/positional');
+                const data = await res.json();
+                renderProQuantPositionalTables(data);
+            } catch (err) {
+                cBox.innerHTML = `<tr><td colspan="6" style="color:#ef4444; padding:6px;">Error: ${err.message}</td></tr>`;
+            }
+        }
+
+        async function runProQuantPositionalScan() {
+            const btn = document.getElementById('pq-pos-scan-btn');
+            if (btn) { btn.disabled = true; btn.textContent = '⏳ Scanning NSE Leaders...'; }
+            try {
+                const res = await fetch('/api/pro-quant/positional/scan', { method: 'POST' });
+                const data = await res.json();
+                renderProQuantPositionalTables(data);
+            } catch (err) {
+                alert('Positional scan failed: ' + err.message);
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = '🔍 Run Positional Scan Now'; }
+            }
+        }
+
+        function renderProQuantPositionalTables(data) {
+            const cBox = document.getElementById('pq-pos-candidates-body');
+            const tBox = document.getElementById('pq-pos-trades-body');
+            const cands = (data && data.candidates) ? data.candidates : [];
+            const trades = (data && data.trades) ? data.trades : [];
+            if (cBox) {
+                if (!cands.length) {
+                    cBox.innerHTML = '<tr><td colspan="6" style="color:var(--text-muted); padding:8px;">Click "Run Positional Scan Now" to evaluate Nifty 50 / F&amp;O leaders on 20D Breakout + 200 EMA.</td></tr>';
+                } else {
+                    cBox.innerHTML = cands.map(c => {
+                        const badge = c.qualified
+                            ? '<span style="color:#10b981; font-weight:700;">✅ QUALIFIED</span>'
+                            : '<span style="color:var(--text-muted);">SKIPPED</span>';
+                        return `<tr style="border-bottom:1px solid var(--border-color);"><td><strong>${c.symbol}</strong></td><td>₹${Number(c.close||0).toFixed(2)}</td><td>₹${Number(c.high_20d||0).toFixed(2)}</td><td>₹${Number(c.ema_200||0).toFixed(2)}</td><td>${Number(c.volume_ratio||0).toFixed(2)}x</td><td>${badge} <span style="font-size:0.7rem; color:var(--text-muted);">${c.reason||''}</span></td></tr>`;
+                    }).join('');
+                }
+            }
+            if (tBox) {
+                if (!trades.length) {
+                    tBox.innerHTML = '<tr><td colspan="8" style="color:var(--text-muted); padding:8px;">No Positional CNC trades recorded yet.</td></tr>';
+                } else {
+                    tBox.innerHTML = trades.map(t => {
+                        const pnl = t.Status === 'CLOSED' || t.status === 'CLOSED' ? Number(t.RealizedPnL ?? t.realized_pnl ?? 0) : Number(t.UnrealizedPnL ?? t.unrealized_pnl ?? 0);
+                        const pnlColor = pnl >= 0 ? '#10b981' : '#ef4444';
+                        const sym = t.Symbol || t.symbol;
+                        const mode = (t.PaperMode ?? t.paper_mode) ? 'PAPER' : 'LIVE';
+                        const entry = Number(t.EntryPrice ?? t.entry_price ?? 0).toFixed(2);
+                        const qty = t.Quantity ?? t.quantity ?? 0;
+                        const cur = Number(t.CurrentPrice ?? t.current_price ?? 0).toFixed(2);
+                        const tsl = Number(t.TrailingSL ?? t.trailing_sl ?? 0).toFixed(2);
+                        const status = t.Status || t.status || 'OPEN';
+                        return `<tr style="border-bottom:1px solid var(--border-color);"><td><strong>${sym}</strong></td><td>${mode}</td><td>₹${entry}</td><td>${qty}</td><td>₹${cur}</td><td>₹${tsl}</td><td style="color:${pnlColor}; font-weight:700;">₹${pnl.toFixed(2)}</td><td>${status}</td></tr>`;
+                    }).join('');
+                }
+            }
+        }
 
         async function loadProQuantVerdictsTable() {
             const box = document.getElementById('pq-verdicts-container');
@@ -31868,6 +31934,37 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                 </div>
                             </div>
                             <div id="pq-verdicts-container" style="display:none; margin-top:8px; max-height:180px; overflow-y:auto; font-size:0.75rem;"></div>
+                        </div>
+
+                        <!-- Positional Scanner & CNC Trades Monitor -->
+                        <div class="kite-section-card" style="max-width:1120px; margin-bottom:14px; border-left:3px solid #a855f7;">
+                            <div class="kite-section-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                                <span>🏛️ Positional / Swing Stock Selection &amp; CNC Trades (Paper / Live)</span>
+                                <div style="display:flex; gap:8px;">
+                                    <button type="button" id="pq-pos-scan-btn" class="kite-btn-primary" style="padding:4px 12px; font-size:0.75rem;" onclick="runProQuantPositionalScan()">🔍 Run Positional Scan Now</button>
+                                    <button type="button" class="kite-btn-secondary" style="padding:4px 10px; font-size:0.75rem;" onclick="loadProQuantPositional()">🔄 Refresh</button>
+                                </div>
+                            </div>
+                            <div style="display:grid; grid-template-columns:1fr; gap:12px; padding-top:8px;">
+                                <div>
+                                    <div style="font-size:0.75rem; font-weight:700; margin-bottom:4px; color:#a855f7;">1. Selected &amp; Evaluated Positional Stocks (20D Breakout + &gt;200 EMA + Vol)</div>
+                                    <div style="max-height:180px; overflow-y:auto; border:1px solid var(--border-color); border-radius:6px;">
+                                        <table style="width:100%; border-collapse:collapse; font-size:0.74rem;">
+                                            <thead><tr style="text-align:left; background:var(--bg-surface); border-bottom:1px solid var(--border-color);"><th>Symbol</th><th>Close</th><th>20D High</th><th>200 EMA</th><th>Vol</th><th>Verdict / Reason</th></tr></thead>
+                                            <tbody id="pq-pos-candidates-body"><tr><td colspan="6" style="color:var(--text-muted); padding:8px;">Loading...</td></tr></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                                <div>
+                                    <div style="font-size:0.75rem; font-weight:700; margin-bottom:4px; color:#10b981;">2. Multi-Day Positional CNC Trades (Paper / Live)</div>
+                                    <div style="max-height:180px; overflow-y:auto; border:1px solid var(--border-color); border-radius:6px;">
+                                        <table style="width:100%; border-collapse:collapse; font-size:0.74rem;">
+                                            <thead><tr style="text-align:left; background:var(--bg-surface); border-bottom:1px solid var(--border-color);"><th>Symbol</th><th>Mode</th><th>Entry</th><th>Qty</th><th>LTP</th><th>Trailing SL</th><th>P&amp;L</th><th>Status</th></tr></thead>
+                                            <tbody id="pq-pos-trades-body"><tr><td colspan="8" style="color:var(--text-muted); padding:8px;">Loading...</td></tr></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
 
                         <div class="kite-settings-grid">

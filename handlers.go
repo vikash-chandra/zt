@@ -6225,3 +6225,46 @@ func (tb *TradingBot) handleProQuantVerdicts(w http.ResponseWriter, r *http.Requ
 		"verdicts": tb.proQuantEngine.GetVerdictHistory(),
 	})
 }
+
+// handleProQuantPositional returns cached positional scan candidates and active/closed CNC trades.
+func (tb *TradingBot) handleProQuantPositional(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	var candidates []strategy.PositionalCandidate
+	var lastScan time.Time
+	if tb.positionalCache != nil {
+		candidates, lastScan = tb.positionalCache.GetScanResult()
+	}
+	var trades []data.ProQuantPositionalTradeRecord
+	if tb.db != nil {
+		trades, _ = tb.db.GetProQuantPositionalTrades(r.Context(), 100)
+	}
+	paperMode := true
+	if tb.proQuantEngine != nil {
+		paperMode = tb.proQuantEngine.GetConfig().PaperMode
+	}
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"paper_mode": paperMode,
+		"last_scan":  lastScan,
+		"candidates": candidates,
+		"trades":     trades,
+	})
+}
+
+// handleProQuantPositionalScan triggers a live scan across top NSE leaders and updates/opens Paper or Live CNC trades.
+func (tb *TradingBot) handleProQuantPositionalScan(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	candidates, trades, err := tb.RunProQuantPositionalScan(r.Context())
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success":    true,
+		"candidates": candidates,
+		"trades":     trades,
+	})
+}

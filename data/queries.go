@@ -5294,3 +5294,82 @@ func (d *Database) PruneOldAuditAndTelemetryLogs(ctx context.Context, retentionD
 	}
 	return totalDeleted, nil
 }
+
+// ProQuantPositionalTradeRecord is the DB model for multi-day CNC positional trades.
+type ProQuantPositionalTradeRecord struct {
+	ID            int64
+	Symbol        string
+	Side          string
+	EntryDate     time.Time
+	EntryPrice    float64
+	Quantity      int
+	StopLoss      float64
+	TrailingSL    float64
+	HighestClose  float64
+	CurrentPrice  float64
+	UnrealizedPnL float64
+	RealizedPnL   float64
+	Status        string
+	ExitReason    string
+	PaperMode     bool
+	UpdatedAt     time.Time
+}
+
+// UpsertProQuantPositionalTrade inserts or updates a multi-day CNC positional trade.
+func (d *Database) UpsertProQuantPositionalTrade(ctx context.Context, r ProQuantPositionalTradeRecord) (int64, error) {
+	if d == nil || d.conn == nil {
+		return r.ID, nil
+	}
+	if r.ID > 0 {
+		_, err := d.conn.ExecContext(ctx, `
+			UPDATE pro_quant_positional_trades
+			SET trailing_sl = $1, highest_close = $2, current_price = $3,
+			    unrealized_pnl = $4, realized_pnl = $5, status = $6,
+			    exit_reason = $7, updated_at = $8
+			WHERE id = $9
+		`, r.TrailingSL, r.HighestClose, r.CurrentPrice, r.UnrealizedPnL, r.RealizedPnL, r.Status, r.ExitReason, NormalizeToIST(r.UpdatedAt), r.ID)
+		return r.ID, err
+	}
+	var id int64
+	err := d.conn.QueryRowContext(ctx, `
+		INSERT INTO pro_quant_positional_trades
+			(symbol, side, entry_date, entry_price, quantity, stop_loss, trailing_sl, highest_close, current_price, unrealized_pnl, realized_pnl, status, exit_reason, paper_mode, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+		RETURNING id
+	`, r.Symbol, r.Side, NormalizeToIST(r.EntryDate), r.EntryPrice, r.Quantity, r.StopLoss, r.TrailingSL, r.HighestClose, r.CurrentPrice, r.UnrealizedPnL, r.RealizedPnL, r.Status, r.ExitReason, r.PaperMode, NormalizeToIST(r.UpdatedAt)).Scan(&id)
+	return id, err
+}
+
+// GetProQuantPositionalTrades fetches recent open & closed positional CNC trades.
+func (d *Database) GetProQuantPositionalTrades(ctx context.Context, limit int) ([]ProQuantPositionalTradeRecord, error) {
+	if d == nil || d.conn == nil {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := d.conn.QueryContext(ctx, `
+		SELECT id, symbol, side, entry_date, entry_price, quantity, stop_loss, trailing_sl,
+		       highest_close, current_price, unrealized_pnl, realized_pnl, status, exit_reason, paper_mode, updated_at
+		FROM pro_quant_positional_trades
+		ORDER BY CASE WHEN status = 'OPEN' THEN 0 ELSE 1 END, id DESC
+		LIMIT $1
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ProQuantPositionalTradeRecord
+	for rows.Next() {
+		var r ProQuantPositionalTradeRecord
+		if err := rows.Scan(&r.ID, &r.Symbol, &r.Side, &r.EntryDate, &r.EntryPrice, &r.Quantity,
+			&r.StopLoss, &r.TrailingSL, &r.HighestClose, &r.CurrentPrice, &r.UnrealizedPnL,
+			&r.RealizedPnL, &r.Status, &r.ExitReason, &r.PaperMode, &r.UpdatedAt); err != nil {
+			continue
+		}
+		r.EntryDate = NormalizeToIST(r.EntryDate)
+		r.UpdatedAt = NormalizeToIST(r.UpdatedAt)
+		out = append(out, r)
+	}
+	return out, nil
+}
