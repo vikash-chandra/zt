@@ -9789,6 +9789,37 @@
                                     <!-- Pagination & Progressive Load Bar -->
                                     <div id="quant-scanner-pagination" class="scanner-pagination-bar"
                                         style="display: flex;"></div>
+
+                                    <!-- Pro Quant Positional / Swing Stock Selection & CNC Trades (Paper / Live) -->
+                                    <div class="kite-section-card" style="margin-top:14px; border-left:3px solid #a855f7; background:rgba(255,255,255,0.02); padding:12px; border-radius:8px; border:1px solid var(--border-color);">
+                                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                                            <span style="font-weight:800; font-size:0.88rem; color:#a855f7;">🏛️ Pro Quant Positional / Swing Stock Selection &amp; CNC Trades (Paper / Live)</span>
+                                            <div style="display:flex; gap:8px;">
+                                                <button type="button" id="pq-pos-scan-btn" class="kite-btn-primary" style="padding:4px 12px; font-size:0.75rem;" onclick="runProQuantPositionalScan()">🔍 Run Positional Scan Now</button>
+                                                <button type="button" class="kite-btn-secondary" style="padding:4px 10px; font-size:0.75rem;" onclick="loadProQuantPositional()">🔄 Refresh</button>
+                                            </div>
+                                        </div>
+                                        <div style="display:grid; grid-template-columns:1fr; gap:12px;">
+                                            <div>
+                                                <div style="font-size:0.75rem; font-weight:700; margin-bottom:4px; color:#a855f7;">1. Selected &amp; Evaluated Positional Stocks (20D Breakout + &gt;200 EMA + Vol)</div>
+                                                <div style="max-height:220px; overflow-y:auto; border:1px solid var(--border-color); border-radius:6px;">
+                                                    <table style="width:100%; border-collapse:collapse; font-size:0.74rem;">
+                                                        <thead><tr style="text-align:left; background:var(--bg-surface); border-bottom:1px solid var(--border-color);"><th>Symbol</th><th>Close</th><th>20D High</th><th>200 EMA</th><th>Vol</th><th>Entry / Trigger</th><th>Initial SL</th><th>Action &amp; Reason</th></tr></thead>
+                                                        <tbody id="pq-pos-candidates-body"><tr><td colspan="8" style="color:var(--text-muted); padding:8px;">Loading...</td></tr></tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <div style="font-size:0.75rem; font-weight:700; margin-bottom:4px; color:#10b981;">2. Multi-Day Positional CNC Trades (Paper / Live)</div>
+                                                <div style="max-height:220px; overflow-y:auto; border:1px solid var(--border-color); border-radius:6px;">
+                                                    <table style="width:100%; border-collapse:collapse; font-size:0.74rem;">
+                                                        <thead><tr style="text-align:left; background:var(--bg-surface); border-bottom:1px solid var(--border-color);"><th>Symbol</th><th>Mode</th><th>Entry</th><th>Qty</th><th>LTP</th><th>Trailing SL</th><th>P&amp;L</th><th>Status</th></tr></thead>
+                                                        <tbody id="pq-pos-trades-body"><tr><td colspan="8" style="color:var(--text-muted); padding:8px;">Loading...</td></tr></tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -16886,6 +16917,7 @@
                 return;
             } else if (tabName === 'quant-scanner') {
                 loadQuantScannerTab();
+                if (typeof loadProQuantPositional === 'function') loadProQuantPositional();
             } else if (tabName === 'footprints') {
                 fetchFootprintsFeed();
             } else if (tabName === 'dow-positional') {
@@ -24812,8 +24844,6 @@
                 fetchSectorDefinitions();
             } else if (tabName === 'timeframes' && typeof renderTabTimeframesSettings === 'function') {
                 renderTabTimeframesSettings();
-            } else if (tabName === 'pro-quant' && typeof loadProQuantPositional === 'function') {
-                loadProQuantPositional();
             }
         }
 
@@ -31949,37 +31979,6 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                 </div>
                             </div>
                             <div id="pq-verdicts-container" style="display:none; margin-top:8px; max-height:180px; overflow-y:auto; font-size:0.75rem;"></div>
-                        </div>
-
-                        <!-- Positional Scanner & CNC Trades Monitor -->
-                        <div class="kite-section-card" style="max-width:1120px; margin-bottom:14px; border-left:3px solid #a855f7;">
-                            <div class="kite-section-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                                <span>🏛️ Positional / Swing Stock Selection &amp; CNC Trades (Paper / Live)</span>
-                                <div style="display:flex; gap:8px;">
-                                    <button type="button" id="pq-pos-scan-btn" class="kite-btn-primary" style="padding:4px 12px; font-size:0.75rem;" onclick="runProQuantPositionalScan()">🔍 Run Positional Scan Now</button>
-                                    <button type="button" class="kite-btn-secondary" style="padding:4px 10px; font-size:0.75rem;" onclick="loadProQuantPositional()">🔄 Refresh</button>
-                                </div>
-                            </div>
-                            <div style="display:grid; grid-template-columns:1fr; gap:12px; padding-top:8px;">
-                                <div>
-                                    <div style="font-size:0.75rem; font-weight:700; margin-bottom:4px; color:#a855f7;">1. Selected &amp; Evaluated Positional Stocks (20D Breakout + &gt;200 EMA + Vol)</div>
-                                    <div style="max-height:180px; overflow-y:auto; border:1px solid var(--border-color); border-radius:6px;">
-                                        <table style="width:100%; border-collapse:collapse; font-size:0.74rem;">
-                                            <thead><tr style="text-align:left; background:var(--bg-surface); border-bottom:1px solid var(--border-color);"><th>Symbol</th><th>Close</th><th>20D High</th><th>200 EMA</th><th>Vol</th><th>Entry / Trigger</th><th>Initial SL</th><th>Action &amp; Reason</th></tr></thead>
-                                            <tbody id="pq-pos-candidates-body"><tr><td colspan="8" style="color:var(--text-muted); padding:8px;">Loading...</td></tr></tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                                <div>
-                                    <div style="font-size:0.75rem; font-weight:700; margin-bottom:4px; color:#10b981;">2. Multi-Day Positional CNC Trades (Paper / Live)</div>
-                                    <div style="max-height:180px; overflow-y:auto; border:1px solid var(--border-color); border-radius:6px;">
-                                        <table style="width:100%; border-collapse:collapse; font-size:0.74rem;">
-                                            <thead><tr style="text-align:left; background:var(--bg-surface); border-bottom:1px solid var(--border-color);"><th>Symbol</th><th>Mode</th><th>Entry</th><th>Qty</th><th>LTP</th><th>Trailing SL</th><th>P&amp;L</th><th>Status</th></tr></thead>
-                                            <tbody id="pq-pos-trades-body"><tr><td colspan="8" style="color:var(--text-muted); padding:8px;">Loading...</td></tr></tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                            </div>
                         </div>
 
                         <div class="kite-settings-grid">
