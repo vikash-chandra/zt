@@ -25281,6 +25281,28 @@
             { key: "VOLUME_SPIKE", name: "Volume Spike (20D)", shortLabel: "VolSpike", desc: "Auto-select live 20-Day volume spike alerts for trading", defaultRank: 13, defaultShift: 0.0, defaultSize: 10 }
         ];
 
+        async function loadProQuantVerdictsTable() {
+            const box = document.getElementById('pq-verdicts-container');
+            if (!box) return;
+            box.style.display = 'block';
+            box.innerHTML = '<div style="color:var(--text-muted); padding:6px;">Loading live Pro Quant verdicts...</div>';
+            try {
+                const res = await fetch('/api/pro-quant/verdicts');
+                const data = await res.json();
+                const list = (data && data.verdicts) ? data.verdicts : [];
+                if (!list.length) {
+                    box.innerHTML = '<div style="color:var(--text-muted); padding:6px;">No signals fired yet today (signals evaluate on 15m candle closes between 09:45–13:30 IST).</div>';
+                    return;
+                }
+                const rows = list.slice().reverse().slice(0, 15).map(v =>
+                    `<tr><td>${(v.timestamp || '').slice(11, 19)}</td><td><strong>${v.symbol}</strong></td><td>${v.regime}</td><td><strong>${v.action}</strong></td><td>${Number(v.adx || 0).toFixed(1)}</td><td>${Number(v.entry_price || 0).toFixed(2)}</td><td>${Number(v.stop_loss || 0).toFixed(2)}</td><td>${Number(v.target || 0).toFixed(2)}</td><td>${v.paper_mode ? 'PAPER' : 'LIVE'}</td></tr>`
+                ).join('');
+                box.innerHTML = `<table style="width:100%; border-collapse:collapse;"><thead><tr style="text-align:left; border-bottom:1px solid var(--border-color);"><th>Time</th><th>Symbol</th><th>Regime</th><th>Action</th><th>ADX</th><th>Entry</th><th>SL</th><th>Target</th><th>Mode</th></tr></thead><tbody>${rows}</tbody></table>`;
+            } catch (err) {
+                box.innerHTML = `<div style="color:#ef4444; padding:6px;">Failed to load verdicts: ${err.message}</div>`;
+            }
+        }
+
         function renderProQuantSettings() {
             const pq = (appConfigData.system_configs && appConfigData.system_configs['PRO_QUANT_STRATEGY']) || {};
             const setCheck = (id, key, def) => {
@@ -31812,15 +31834,46 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                     <div id="settings-pane-pro-quant" style="display:none;">
                         <div class="kite-pane-header">
                             <div>
-                                <h3 class="kite-pane-title">🧠 Pro Quant Regime-Filtered Strategies</h3>
-                                <p class="kite-pane-desc">Backtest-validated ADX + EMA + VWAP trend pullback, range-bound option selling, and live-market resilience controls (Paper &amp; Live Mode).</p>
+                                <h3 class="kite-pane-title">🧠 Pro Quant Strategies (Intraday • Positional • Options)</h3>
+                                <p class="kite-pane-desc">Each strategy is explicitly tagged below as <strong>INTRADAY</strong>, <strong>POSITIONAL</strong>, or <strong>OPTIONS</strong>. Starts in Paper Mode by default.</p>
                             </div>
+                        </div>
+
+                        <!-- Clear Strategy Classification Guide -->
+                        <div class="kite-section-card" style="max-width:1120px; margin-bottom:14px; border-left:3px solid #38bdf8;">
+                            <div class="kite-section-title" style="display:flex; justify-content:space-between; align-items:center;">
+                                <span>📋 Active Strategies Inside Pro Quant (Click &ldquo;Load Live Verdicts&rdquo; to inspect signals)</span>
+                                <button type="button" class="kite-btn-secondary" style="padding:4px 10px; font-size:0.75rem;" onclick="loadProQuantVerdictsTable()">📊 Load Live Verdicts</button>
+                            </div>
+                            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:10px; padding:8px 0;">
+                                <div style="padding:8px 10px; border-radius:6px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.25);">
+                                    <div style="font-size:0.7rem; font-weight:800; color:#38bdf8;">⚡ INTRADAY (EQUITY / FUTURES)</div>
+                                    <div style="font-weight:700; font-size:0.82rem; margin-top:2px;">15m ADX ≥ 25 + EMA(9/21) Pullback</div>
+                                    <div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px;">09:45–13:30 IST • VWAP aligned • 1.2x ATR SL / 2.4x Target</div>
+                                </div>
+                                <div style="padding:8px 10px; border-radius:6px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.25);">
+                                    <div style="font-size:0.7rem; font-weight:800; color:#10b981;">🎯 OPTIONS — BUYING (INTRADAY)</div>
+                                    <div style="font-weight:700; font-size:0.82rem; margin-top:2px;">Sniper ATM / 1-ITM Option Buying</div>
+                                    <div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px;">Fires when ADX ≥ 25 &amp; VIX &lt; 20 • 32% Hard Premium SL</div>
+                                </div>
+                                <div style="padding:8px 10px; border-radius:6px; background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.25);">
+                                    <div style="font-size:0.7rem; font-weight:800; color:#f59e0b;">🎯 OPTIONS — SELLING (INTRADAY)</div>
+                                    <div style="font-weight:700; font-size:0.82rem; margin-top:2px;">Range-Bound 0.18-Delta Strangle</div>
+                                    <div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px;">Fires when ADX &lt; 20 (Chop) • 25% Per-Leg SL • Exit 15:10</div>
+                                </div>
+                                <div style="padding:8px 10px; border-radius:6px; background:rgba(168,85,247,0.08); border:1px solid rgba(168,85,247,0.25);">
+                                    <div style="font-size:0.7rem; font-weight:800; color:#a855f7;">🏛️ POSITIONAL / SWING (DELIVERY)</div>
+                                    <div style="font-weight:700; font-size:0.82rem; margin-top:2px;">Delivery % (≥50%) + Vol (≥1.5x) Filter</div>
+                                    <div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px;">Filters out speculative churn for multi-day swing picks</div>
+                                </div>
+                            </div>
+                            <div id="pq-verdicts-container" style="display:none; margin-top:8px; max-height:180px; overflow-y:auto; font-size:0.75rem;"></div>
                         </div>
 
                         <div class="kite-settings-grid">
                             <!-- Card 1: Execution Mode & Circuit Breakers -->
                             <div class="kite-section-card" style="max-width:550px;">
-                                <div class="kite-section-title"><span>⚡ Execution Mode &amp; Circuit Breakers</span></div>
+                                <div class="kite-section-title"><span>⚡ [GLOBAL] Execution Mode &amp; Circuit Breakers</span></div>
                                 <div class="kite-form-row">
                                     <div class="row-text"><span class="row-label">Enable Pro Quant Engine</span><span class="row-subtext">Activate ADX regime-filtered evaluation</span></div>
                                     <label class="kite-switch"><input type="checkbox" id="pq-enabled" checked><span class="kite-slider"></span></label>
@@ -31849,7 +31902,7 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
 
                             <!-- Card 2: Stock Selection & Liquidity Guards -->
                             <div class="kite-section-card" style="max-width:550px;">
-                                <div class="kite-section-title"><span>🔍 Stock Selection &amp; Liquidity Guards</span></div>
+                                <div class="kite-section-title"><span>🏛️ [POSITIONAL &amp; SELECTION] Stock Selection &amp; Liquidity</span></div>
                                 <div class="kite-form-row">
                                     <div class="row-text"><span class="row-label">Universe Source</span><span class="row-subtext">Active stock selection pool</span></div>
                                     <select id="pq-universe" class="kite-select" style="width:160px;">
@@ -31874,7 +31927,7 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
 
                             <!-- Card 3: Regime & Intraday Entry -->
                             <div class="kite-section-card" style="max-width:550px;">
-                                <div class="kite-section-title"><span>📈 Regime &amp; Intraday Entry (ADX + EMA + VWAP)</span></div>
+                                <div class="kite-section-title"><span>⚡ [INTRADAY] 15m ADX + EMA(9/21) + VWAP Pullback</span></div>
                                 <div class="kite-form-row">
                                     <div class="row-text"><span class="row-label">Evaluation Timeframe</span><span class="row-subtext">15m recommended (backtest PF 1.21)</span></div>
                                     <select id="pq-timeframe" class="kite-select" style="width:140px;"><option value="15m">15m (Default)</option><option value="5m">5m</option></select>
@@ -31910,7 +31963,7 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
 
                             <!-- Card 4: SL, Target & Options -->
                             <div class="kite-section-card" style="max-width:550px;">
-                                <div class="kite-section-title"><span>🛡️ SL, Target, Options &amp; Resilience</span></div>
+                                <div class="kite-section-title"><span>🎯 [OPTIONS &amp; RISK] Option Buy/Sell, ATR SL &amp; Resilience</span></div>
                                 <div class="kite-form-row">
                                     <div class="row-text"><span class="row-label">ATR Period / SL Mult / Target Mult</span><span class="row-subtext">Default: 14, 1.2x SL, 2.4x Target (1:2 R:R)</span></div>
                                     <div style="display:flex; gap:6px;">
