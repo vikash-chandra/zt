@@ -25391,7 +25391,9 @@
                 if (el) el.value = (pq[key] !== undefined && pq[key] !== '') ? pq[key] : def;
             };
             setCheck('pq-enabled', 'pq_enabled', true);
-            setCheck('pq-paper-mode', 'pq_paper_mode', true);
+            setCheck('pq-intraday-paper-mode', 'pq_intraday_paper_mode', true);
+            setCheck('pq-positional-paper-mode', 'pq_positional_paper_mode', true);
+            setCheck('pq-options-paper-mode', 'pq_options_paper_mode', true);
             setVal('pq-max-daily-loss', 'pq_max_daily_loss_inr', '5000');
             setVal('pq-max-trades', 'pq_max_trades_per_day', '6');
             setVal('pq-max-consec-losses', 'pq_max_consec_losses', '3');
@@ -25441,7 +25443,9 @@
                 return (el && el.value !== undefined && el.value.trim() !== '') ? el.value.trim() : def;
             };
             pq['pq_enabled'] = getCheck('pq-enabled', true);
-            pq['pq_paper_mode'] = getCheck('pq-paper-mode', true);
+            pq['pq_intraday_paper_mode'] = getCheck('pq-intraday-paper-mode', true);
+            pq['pq_positional_paper_mode'] = getCheck('pq-positional-paper-mode', true);
+            pq['pq_options_paper_mode'] = getCheck('pq-options-paper-mode', true);
             pq['pq_max_daily_loss_inr'] = getVal('pq-max-daily-loss', '5000');
             pq['pq_max_trades_per_day'] = getVal('pq-max-trades', '6');
             pq['pq_max_consec_losses'] = getVal('pq-max-consec-losses', '3');
@@ -31981,14 +31985,10 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                         <div class="kite-settings-grid">
                             <!-- Card 1: Execution Mode & Circuit Breakers -->
                             <div class="kite-section-card" style="max-width:550px;">
-                                <div class="kite-section-title"><span>⚡ [GLOBAL] Execution Mode &amp; Circuit Breakers</span></div>
+                                <div class="kite-section-title"><span>⚡ [GLOBAL] Circuit Breakers &amp; Capital Risk</span></div>
                                 <div class="kite-form-row">
-                                    <div class="row-text"><span class="row-label">Enable Pro Quant Engine</span><span class="row-subtext">Activate ADX regime-filtered evaluation</span></div>
+                                    <div class="row-text"><span class="row-label">Enable Pro Quant Engine</span><span class="row-subtext">Master switch for Pro Quant suite (Paper/Live is set per strategy below)</span></div>
                                     <label class="kite-switch"><input type="checkbox" id="pq-enabled" checked><span class="kite-slider"></span></label>
-                                </div>
-                                <div class="kite-form-row">
-                                    <div class="row-text"><span class="row-label">Paper Trading Mode</span><span class="row-subtext">ON = Simulated fills via live quotes; OFF = Live Zerodha orders</span></div>
-                                    <label class="kite-switch"><input type="checkbox" id="pq-paper-mode" checked><span class="kite-slider"></span></label>
                                 </div>
                                 <div class="kite-form-row">
                                     <div class="row-text"><span class="row-label">Max Daily Loss (₹)</span><span class="row-subtext">Hard daily loss circuit breaker</span></div>
@@ -32011,6 +32011,10 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                             <!-- Card 2: Stock Selection & Liquidity Guards -->
                             <div class="kite-section-card" style="max-width:550px;">
                                 <div class="kite-section-title"><span>🏛️ [POSITIONAL &amp; SELECTION] Stock Selection &amp; Liquidity</span></div>
+                                <div class="kite-form-row">
+                                    <div class="row-text"><span class="row-label">Positional Paper Mode</span><span class="row-subtext">ON = Paper CNC trades; OFF = Live Zerodha CNC</span></div>
+                                    <label class="kite-switch"><input type="checkbox" id="pq-positional-paper-mode" checked><span class="kite-slider"></span></label>
+                                </div>
                                 <div class="kite-form-row">
                                     <div class="row-text"><span class="row-label">Universe Source</span><span class="row-subtext">Active stock selection pool</span></div>
                                     <select id="pq-universe" class="kite-select" style="width:160px;">
@@ -32036,6 +32040,10 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                             <!-- Card 3: Regime & Intraday Entry -->
                             <div class="kite-section-card" style="max-width:550px;">
                                 <div class="kite-section-title"><span>⚡ [INTRADAY] 15m ADX + EMA(9/21) + VWAP Pullback</span></div>
+                                <div class="kite-form-row">
+                                    <div class="row-text"><span class="row-label">Intraday Paper Mode</span><span class="row-subtext">ON = Paper Intraday verdicts; OFF = Live Zerodha</span></div>
+                                    <label class="kite-switch"><input type="checkbox" id="pq-intraday-paper-mode" checked><span class="kite-slider"></span></label>
+                                </div>
                                 <div class="kite-form-row">
                                     <div class="row-text"><span class="row-label">Evaluation Timeframe</span><span class="row-subtext">15m recommended (backtest PF 1.21)</span></div>
                                     <select id="pq-timeframe" class="kite-select" style="width:140px;"><option value="15m">15m (Default)</option><option value="5m">5m</option></select>
@@ -32072,6 +32080,10 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                             <!-- Card 4: SL, Target & Options -->
                             <div class="kite-section-card" style="max-width:550px;">
                                 <div class="kite-section-title"><span>🎯 [OPTIONS &amp; RISK] Option Buy/Sell, ATR SL &amp; Resilience</span></div>
+                                <div class="kite-form-row">
+                                    <div class="row-text"><span class="row-label">Options Paper Mode</span><span class="row-subtext">ON = Paper Options Buy/Sell; OFF = Live Zerodha</span></div>
+                                    <label class="kite-switch"><input type="checkbox" id="pq-options-paper-mode" checked><span class="kite-slider"></span></label>
+                                </div>
                                 <div class="kite-form-row">
                                     <div class="row-text"><span class="row-label">ATR Period / SL Mult / Target Mult</span><span class="row-subtext">Default: 14, 1.2x SL, 2.4x Target (1:2 R:R)</span></div>
                                     <div style="display:flex; gap:6px;">

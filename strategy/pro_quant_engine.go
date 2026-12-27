@@ -16,7 +16,9 @@ import (
 // ProQuantConfig holds all configurable parameters for the Pro Quant Strategy suite.
 type ProQuantConfig struct {
 	Enabled                  bool    `json:"pq_enabled"`
-	PaperMode                bool    `json:"pq_paper_mode"`
+	IntradayPaperMode        bool    `json:"pq_intraday_paper_mode"`
+	PositionalPaperMode      bool    `json:"pq_positional_paper_mode"`
+	OptionsPaperMode         bool    `json:"pq_options_paper_mode"`
 	MaxDailyLossINR          float64 `json:"pq_max_daily_loss_inr"`
 	MaxTradesPerDay          int     `json:"pq_max_trades_per_day"`
 	MaxConsecLosses          int     `json:"pq_max_consec_losses"`
@@ -56,7 +58,9 @@ type ProQuantConfig struct {
 func DefaultProQuantConfig() ProQuantConfig {
 	return ProQuantConfig{
 		Enabled:                  true,
-		PaperMode:                true,
+		IntradayPaperMode:        true,
+		PositionalPaperMode:      true,
+		OptionsPaperMode:         true,
 		MaxDailyLossINR:          5000.0,
 		MaxTradesPerDay:          6,
 		MaxConsecLosses:          3,
@@ -301,7 +305,7 @@ func (e *ProQuantEngine) EvaluateCandleClose(symbol string, candles []data.Candl
 		Timestamp: nowIST,
 		Symbol:    symbol,
 		Action:    "NO_TRADE",
-		PaperMode: cfg.PaperMode,
+		PaperMode: cfg.IntradayPaperMode,
 	}
 
 	if !cfg.Enabled {
@@ -409,6 +413,7 @@ func (e *ProQuantEngine) EvaluateCandleClose(symbol string, candles []data.Candl
 	if adx < cfg.ADXRangeMax && cfg.OptSellEnabled && (vix <= 0 || vix < cfg.OptVIXMaxBuy) {
 		v.Regime = "RANGE_SELL_MODE"
 		v.Action = "OPT_SELL_STRANGLE"
+		v.PaperMode = cfg.OptionsPaperMode
 		v.EntryPrice = last.Close
 		v.Reason = fmt.Sprintf("Low ADX %.1f < %.1f (chop regime): deploy %.2f-delta strangle with %.0f%% leg SL", adx, cfg.ADXRangeMax, cfg.OptSellDelta, cfg.OptSellLegSLPct)
 		e.appendVerdict(v)
@@ -456,7 +461,9 @@ func ParseProQuantConfig(kv map[string]string) ProQuantConfig {
 	}
 
 	cfg.Enabled = parseBool("pq_enabled", cfg.Enabled)
-	cfg.PaperMode = parseBool("pq_paper_mode", cfg.PaperMode)
+	cfg.IntradayPaperMode = parseBool("pq_intraday_paper_mode", cfg.IntradayPaperMode)
+	cfg.PositionalPaperMode = parseBool("pq_positional_paper_mode", cfg.PositionalPaperMode)
+	cfg.OptionsPaperMode = parseBool("pq_options_paper_mode", cfg.OptionsPaperMode)
 	cfg.MaxDailyLossINR = parseFloat("pq_max_daily_loss_inr", cfg.MaxDailyLossINR)
 	cfg.MaxTradesPerDay = parseInt("pq_max_trades_per_day", cfg.MaxTradesPerDay)
 	cfg.MaxConsecLosses = parseInt("pq_max_consec_losses", cfg.MaxConsecLosses)

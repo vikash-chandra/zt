@@ -1129,7 +1129,7 @@ func (tb *TradingBot) loadModularStrategyConfigs(cachedConfigs ...map[string]map
 	if tb.proQuantEngine != nil {
 		pqCfg := strategy.ParseProQuantConfig(sysConfigs["PRO_QUANT_STRATEGY"])
 		tb.proQuantEngine.UpdateConfig(pqCfg)
-		tb.SetStrategyPaperMode("PRO_QUANT", pqCfg.PaperMode)
+		tb.SetStrategyPaperMode("PRO_QUANT", pqCfg.IntradayPaperMode)
 	}
 
 	// 1. Load Risk-Reward Configs
@@ -4830,7 +4830,7 @@ func (tb *TradingBot) evaluateProQuantOnCandleClose(symbol string, candle *data.
 		}
 	}
 
-	isPaper := cfg.PaperMode || tb.cfg == nil || !tb.cfg.LiveTrading
+	isPaper := cfg.IntradayPaperMode || tb.cfg == nil || !tb.cfg.LiveTrading
 	tb.proQuantEngine.MarkTriggered(symbol)
 	tb.logger.Info("ProQuant Signal Verdict", map[string]interface{}{
 		"symbol":     symbol,
@@ -4853,7 +4853,7 @@ func (tb *TradingBot) RunProQuantPositionalScan(ctx context.Context) ([]strategy
 	}
 	cfg := tb.proQuantEngine.GetConfig()
 	nowIST := data.NowIST()
-	isPaper := cfg.PaperMode || tb.cfg == nil || !tb.cfg.LiveTrading
+	isPaper := cfg.PositionalPaperMode || tb.cfg == nil || !tb.cfg.LiveTrading
 
 	universe := []string{
 		"RELIANCE", "HDFCBANK", "ICICIBANK", "SBIN", "TCS",

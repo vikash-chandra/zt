@@ -6240,7 +6240,7 @@ func (tb *TradingBot) handleProQuantPositional(w http.ResponseWriter, r *http.Re
 	}
 	paperMode := true
 	if tb.proQuantEngine != nil {
-		paperMode = tb.proQuantEngine.GetConfig().PaperMode
+		paperMode = tb.proQuantEngine.GetConfig().PositionalPaperMode
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"paper_mode": paperMode,

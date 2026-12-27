@@ -1104,7 +1104,9 @@ func (d *Database) InitSchema() error {
 
 		// Pro Quant Regime-Filtered Strategy Suite
 		{"PRO_QUANT_STRATEGY", "pq_enabled", "true", "Enable Pro Quant strategy engine"},
-		{"PRO_QUANT_STRATEGY", "pq_paper_mode", "true", "Run Pro Quant in Paper Mode (false = Live Zerodha Orders)"},
+		{"PRO_QUANT_STRATEGY", "pq_intraday_paper_mode", "true", "Run Pro Quant Intraday in Paper Mode (false = Live Zerodha)"},
+		{"PRO_QUANT_STRATEGY", "pq_positional_paper_mode", "true", "Run Pro Quant Positional CNC in Paper Mode (false = Live Zerodha)"},
+		{"PRO_QUANT_STRATEGY", "pq_options_paper_mode", "true", "Run Pro Quant Options Buy/Sell in Paper Mode (false = Live Zerodha)"},
 		{"PRO_QUANT_STRATEGY", "pq_max_daily_loss_inr", "5000", "Daily max loss circuit breaker in INR"},
 		{"PRO_QUANT_STRATEGY", "pq_max_trades_per_day", "6", "Max trades allowed per day across Pro Quant"},
 		{"PRO_QUANT_STRATEGY", "pq_max_consec_losses", "3", "Stop trading for day after N consecutive losses"},
