@@ -6235,13 +6235,14 @@ func (tb *TradingBot) handleProQuantPositional(w http.ResponseWriter, r *http.Re
 	var trades []data.ProQuantPositionalTradeRecord
 
 	if dateParam != "" {
-		if parsedDate, err := time.ParseInLocation("2006-01-02", dateParam, data.ISTLocation); err == nil {
-			todayStr := data.NowIST().Format("2006-01-02")
-			allowExec := (dateParam == todayStr)
-			if cands, trs, scanErr := tb.RunProQuantPositionalScanAsOf(r.Context(), parsedDate, allowExec); scanErr == nil {
-				candidates = cands
-				trades = trs
-				lastScan = parsedDate
+		todayStr := data.NowIST().Format("2006-01-02")
+		if dateParam != todayStr {
+			if parsedDate, err := time.ParseInLocation("2006-01-02", dateParam, data.ISTLocation); err == nil {
+				if cands, trs, scanErr := tb.RunProQuantPositionalScanAsOf(r.Context(), parsedDate, false); scanErr == nil {
+					candidates = cands
+					trades = trs
+					lastScan = parsedDate
+				}
 			}
 		}
 	}

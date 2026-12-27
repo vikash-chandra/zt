@@ -18638,7 +18638,7 @@
             }).join('');
         }
 
-        async function loadQuantScannerTab(targetDate) {
+        async function loadQuantScannerTab(targetDate, skipPositional = false) {
             try {
                 const dateInput = document.getElementById('quant-scanner-date-input');
                 let selectedDate = targetDate !== undefined ? targetDate : (dateInput?.value || '');
@@ -18717,7 +18717,7 @@
                     }
                 }
                 renderQuantScannerTable();
-                if (typeof loadProQuantPositional === 'function') {
+                if (!skipPositional && typeof loadProQuantPositional === 'function') {
                     loadProQuantPositional(selectedDate);
                 }
                 if (typeof fetchScannerNotificationAlerts === 'function') {
@@ -18747,7 +18747,7 @@
                     const initialCount = quantScannerCache.length;
                     const pollInterval = setInterval(async () => {
                         seconds += 2;
-                        await loadQuantScannerTab();
+                        await loadQuantScannerTab(undefined, true);
                         if (btn) {
                             btn.innerText = `⏳ Scanning Cash & F&O Stocks (${seconds}s)...`;
                         }
@@ -18762,7 +18762,7 @@
                             }
                         }
                     }, 2000);
-                    await loadQuantScannerTab();
+                    await loadQuantScannerTab(undefined, true);
                 } else {
                     alert(`❌ Scan failed: ${data.message || 'Unknown error'}`);
                     if (btn) {
@@ -25349,7 +25349,9 @@
             { key: "VOLUME_SPIKE", name: "Volume Spike (20D)", shortLabel: "VolSpike", desc: "Auto-select live 20-Day volume spike alerts for trading", defaultRank: 13, defaultShift: 0.0, defaultSize: 10 }
         ];
 
+        let pqPosInFlight = false;
         async function loadProQuantPositional(targetDate) {
+            if (pqPosInFlight) return;
             const cBox = document.getElementById('pq-pos-candidates-body');
             const tBox = document.getElementById('pq-pos-trades-body');
             const badge = document.getElementById('pq-pos-date-badge');
@@ -25359,14 +25361,21 @@
             if (badge) {
                 badge.textContent = selectedDate ? `Evaluating As-Of: ${selectedDate}` : 'Live / Latest Positional Scan';
             }
-            cBox.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:1rem; color:var(--text-muted);">⏳ Loading positional data...</td></tr>';
+            if (cBox.dataset.hasRows !== '1') {
+                cBox.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:1rem; color:var(--text-muted);">⏳ Loading positional data...</td></tr>';
+            }
+            pqPosInFlight = true;
             try {
                 const url = selectedDate ? `/api/pro-quant/positional?date=${encodeURIComponent(selectedDate)}` : '/api/pro-quant/positional';
                 const res = await fetch(url);
                 const data = await res.json();
                 renderProQuantPositionalTables(data);
             } catch (err) {
-                cBox.innerHTML = `<tr><td colspan="8" style="text-align:center; color:#ef4444; padding:1rem;">Error: ${err.message}</td></tr>`;
+                if (cBox.dataset.hasRows !== '1') {
+                    cBox.innerHTML = `<tr><td colspan="8" style="text-align:center; color:#ef4444; padding:1rem;">Error: ${err.message}</td></tr>`;
+                }
+            } finally {
+                pqPosInFlight = false;
             }
         }
 
@@ -25376,6 +25385,7 @@
             const cands = (data && data.candidates) ? data.candidates : [];
             const trades = (data && data.trades) ? data.trades : [];
             if (cBox) {
+                cBox.dataset.hasRows = cands.length > 0 ? '1' : '0';
                 if (!cands.length) {
                     cBox.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:1.2rem;">Click "Run Live Scan Now" or pick a date above to evaluate Positional 20D Breakout + 200 EMA stocks.</td></tr>';
                 } else {
