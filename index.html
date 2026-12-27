@@ -25298,13 +25298,19 @@
 
         async function runProQuantPositionalScan() {
             const btn = document.getElementById('pq-pos-scan-btn');
+            const cBox = document.getElementById('pq-pos-candidates-body');
             if (btn) { btn.disabled = true; btn.textContent = '⏳ Scanning NSE Leaders...'; }
+            if (cBox) { cBox.innerHTML = '<tr><td colspan="6" style="color:var(--text-muted); padding:8px;">⏳ Fetching 1Y daily candles &amp; live quotes from Zerodha...</td></tr>'; }
             try {
                 const res = await fetch('/api/pro-quant/positional/scan', { method: 'POST' });
                 const data = await res.json();
+                if (!res.ok || data.error) {
+                    if (cBox) cBox.innerHTML = `<tr><td colspan="6" style="color:#ef4444; padding:8px;">Scan Error: ${data.error || res.statusText}</td></tr>`;
+                    return;
+                }
                 renderProQuantPositionalTables(data);
             } catch (err) {
-                alert('Positional scan failed: ' + err.message);
+                if (cBox) cBox.innerHTML = `<tr><td colspan="6" style="color:#ef4444; padding:8px;">Scan failed: ${err.message}</td></tr>`;
             } finally {
                 if (btn) { btn.disabled = false; btn.textContent = '🔍 Run Positional Scan Now'; }
             }

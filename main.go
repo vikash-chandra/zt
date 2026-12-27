@@ -4869,19 +4869,38 @@ func (tb *TradingBot) RunProQuantPositionalScan(ctx context.Context) ([]strategy
 		}
 	}
 
-	var candidates []strategy.PositionalCandidate
+	candidates := make([]strategy.PositionalCandidate, 0, len(universe))
 	dailyBySym := make(map[string][]data.Candle)
 	for _, sym := range universe {
 		if tb.kiteClient == nil || tb.securityMaster == nil {
+			candidates = append(candidates, strategy.PositionalCandidate{
+				Symbol:    sym,
+				ScannedAt: nowIST,
+				Reason:    "Zerodha client or SecurityMaster not initialized",
+			})
 			continue
 		}
 		token, tokErr := tb.securityMaster.GetInstrumentToken(sym)
 		if tokErr != nil || token == 0 {
+			candidates = append(candidates, strategy.PositionalCandidate{
+				Symbol:    sym,
+				ScannedAt: nowIST,
+				Reason:    fmt.Sprintf("Token lookup failed: %v", tokErr),
+			})
 			continue
 		}
-		from := nowIST.AddDate(0, 0, -340)
+		from := nowIST.AddDate(0, 0, -365)
 		hist, err := tb.kiteClient.GetHistoricalData(int(token), "day", from, nowIST, false, false)
 		if err != nil || len(hist) == 0 {
+			errMsg := "no daily candles returned"
+			if err != nil {
+				errMsg = err.Error()
+			}
+			candidates = append(candidates, strategy.PositionalCandidate{
+				Symbol:    sym,
+				ScannedAt: nowIST,
+				Reason:    fmt.Sprintf("Zerodha API error: %s", errMsg),
+			})
 			continue
 		}
 		daily := make([]data.Candle, len(hist))
