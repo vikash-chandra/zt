@@ -6226,16 +6226,30 @@ func (tb *TradingBot) handleProQuantVerdicts(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-// handleProQuantPositional returns cached positional scan candidates and active/closed CNC trades.
+// handleProQuantPositional returns cached positional scan candidates (or evaluates as-of ?date=YYYY-MM-DD) and CNC trades.
 func (tb *TradingBot) handleProQuantPositional(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	dateParam := strings.TrimSpace(r.URL.Query().Get("date"))
 	var candidates []strategy.PositionalCandidate
 	var lastScan time.Time
-	if tb.positionalCache != nil {
+	var trades []data.ProQuantPositionalTradeRecord
+
+	if dateParam != "" {
+		if parsedDate, err := time.ParseInLocation("2006-01-02", dateParam, data.ISTLocation); err == nil {
+			todayStr := data.NowIST().Format("2006-01-02")
+			allowExec := (dateParam == todayStr)
+			if cands, trs, scanErr := tb.RunProQuantPositionalScanAsOf(r.Context(), parsedDate, allowExec); scanErr == nil {
+				candidates = cands
+				trades = trs
+				lastScan = parsedDate
+			}
+		}
+	}
+
+	if len(candidates) == 0 && tb.positionalCache != nil {
 		candidates, lastScan = tb.positionalCache.GetScanResult()
 	}
-	var trades []data.ProQuantPositionalTradeRecord
-	if tb.db != nil {
+	if len(trades) == 0 && tb.db != nil {
 		trades, _ = tb.db.GetProQuantPositionalTrades(r.Context(), 100)
 	}
 	paperMode := true
@@ -6244,6 +6258,7 @@ func (tb *TradingBot) handleProQuantPositional(w http.ResponseWriter, r *http.Re
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"paper_mode": paperMode,
+		"date":       dateParam,
 		"last_scan":  lastScan,
 		"candidates": candidates,
 		"trades":     trades,

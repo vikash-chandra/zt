@@ -4845,14 +4845,22 @@ func (tb *TradingBot) evaluateProQuantOnCandleClose(symbol string, candle *data.
 	})
 }
 
-// RunProQuantPositionalScan scans top liquid NSE leaders on daily candles, updates open CNC trailing SLs,
+// RunProQuantPositionalScan scans top liquid NSE leaders on daily candles as of today, updates open CNC trailing SLs,
 // and opens new Paper (or Live) Positional CNC trades for qualifying breakouts.
 func (tb *TradingBot) RunProQuantPositionalScan(ctx context.Context) ([]strategy.PositionalCandidate, []data.ProQuantPositionalTradeRecord, error) {
+	return tb.RunProQuantPositionalScanAsOf(ctx, data.NowIST(), true)
+}
+
+// RunProQuantPositionalScanAsOf evaluates top liquid NSE leaders as of targetDate (supports back-date inspection).
+func (tb *TradingBot) RunProQuantPositionalScanAsOf(ctx context.Context, targetDate time.Time, allowTradeExecution bool) ([]strategy.PositionalCandidate, []data.ProQuantPositionalTradeRecord, error) {
 	if tb.proQuantEngine == nil {
 		return nil, nil, fmt.Errorf("proQuantEngine not initialized")
 	}
 	cfg := tb.proQuantEngine.GetConfig()
-	nowIST := data.NowIST()
+	nowIST := data.NormalizeToIST(targetDate)
+	if nowIST.Hour() == 0 && nowIST.Minute() == 0 {
+		nowIST = time.Date(nowIST.Year(), nowIST.Month(), nowIST.Day(), 15, 30, 0, 0, data.ISTLocation)
+	}
 	isPaper := cfg.PositionalPaperMode || tb.cfg == nil || !tb.cfg.LiveTrading
 
 	universe := []string{
@@ -4919,7 +4927,7 @@ func (tb *TradingBot) RunProQuantPositionalScan(ctx context.Context) ([]strategy
 		cand := strategy.EvaluatePositionalCandidate(sym, daily, 0, cfg, nowIST)
 		candidates = append(candidates, cand)
 
-		if cand.Qualified && !openBySymbol[sym] {
+		if allowTradeExecution && cand.Qualified && !openBySymbol[sym] {
 			entryPrice := cand.Close
 			if quotes, qErr := tb.kiteClient.GetQuote("NSE:" + sym); qErr == nil {
 				if q, ok := quotes["NSE:"+sym]; ok && q.LastPrice > 0 {
@@ -4958,9 +4966,9 @@ func (tb *TradingBot) RunProQuantPositionalScan(ctx context.Context) ([]strategy
 		}
 	}
 
-	// Update OPEN positional trades with latest prices & trailing SL
+	// Update OPEN positional trades with latest prices & trailing SL (only on live/today scans)
 	for _, tr := range existingTrades {
-		if tr.Status != "OPEN" {
+		if !allowTradeExecution || tr.Status != "OPEN" {
 			continue
 		}
 		latestPrice := tr.CurrentPrice

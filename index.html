@@ -9791,32 +9791,55 @@
                                         style="display: flex;"></div>
 
                                     <!-- Pro Quant Positional / Swing Stock Selection & CNC Trades (Paper / Live) -->
-                                    <div class="kite-section-card" style="margin-top:14px; border-left:3px solid #a855f7; background:rgba(255,255,255,0.02); padding:12px; border-radius:8px; border:1px solid var(--border-color);">
-                                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-                                            <span style="font-weight:800; font-size:0.88rem; color:#a855f7;">🏛️ Pro Quant Positional / Swing Stock Selection &amp; CNC Trades (Paper / Live)</span>
-                                            <div style="display:flex; gap:8px;">
-                                                <button type="button" id="pq-pos-scan-btn" class="kite-btn-primary" style="padding:4px 12px; font-size:0.75rem;" onclick="runProQuantPositionalScan()">🔍 Run Positional Scan Now</button>
-                                                <button type="button" class="kite-btn-secondary" style="padding:4px 10px; font-size:0.75rem;" onclick="loadProQuantPositional()">🔄 Refresh</button>
+                                    <div style="margin-top:18px; display:flex; flex-direction:column; gap:14px;">
+                                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 12px; background:rgba(168,85,247,0.08); border:1px solid rgba(168,85,247,0.25); border-radius:8px;">
+                                            <span style="font-weight:800; font-size:0.875rem; color:#a855f7;">🏛️ Pro Quant Positional / Swing Stock Selection &amp; CNC Trades (Paper / Live)</span>
+                                            <span id="pq-pos-date-badge" style="font-size:0.72rem; font-family:var(--font-mono); color:var(--text-muted);">Synced with Quant Scanner Date &amp; Run Live Scan Now</span>
+                                        </div>
+
+                                        <div>
+                                            <div style="font-size:0.75rem; font-weight:700; margin-bottom:6px; color:#a855f7; text-transform:uppercase; letter-spacing:0.04em;">1. Selected &amp; Evaluated Positional Stocks (20D Breakout + &gt;200 EMA + Vol)</div>
+                                            <div class="options-table-wrapper" style="overflow-x:auto; max-height:320px;">
+                                                <table style="width:100%; border-collapse:collapse; font-size:0.75rem; text-align:left;">
+                                                    <thead>
+                                                        <tr style="border-bottom:1px solid var(--border-color); color:var(--text-muted); font-weight:700; text-transform:uppercase; font-size:0.625rem;">
+                                                            <th style="padding:8px 10px;">Symbol</th>
+                                                            <th style="padding:8px 10px; text-align:right;">Close</th>
+                                                            <th style="padding:8px 10px; text-align:right;">20D High</th>
+                                                            <th style="padding:8px 10px; text-align:right;">200 EMA</th>
+                                                            <th style="padding:8px 10px; text-align:right;">Vol</th>
+                                                            <th style="padding:8px 10px; text-align:right;">Entry / Trigger</th>
+                                                            <th style="padding:8px 10px; text-align:right;">Initial SL</th>
+                                                            <th style="padding:8px 10px;">Action &amp; Reason</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody id="pq-pos-candidates-body">
+                                                        <tr><td colspan="8" style="text-align:center; padding:1.2rem; color:var(--text-muted);">Loading positional evaluation...</td></tr>
+                                                    </tbody>
+                                                </table>
                                             </div>
                                         </div>
-                                        <div style="display:grid; grid-template-columns:1fr; gap:12px;">
-                                            <div>
-                                                <div style="font-size:0.75rem; font-weight:700; margin-bottom:4px; color:#a855f7;">1. Selected &amp; Evaluated Positional Stocks (20D Breakout + &gt;200 EMA + Vol)</div>
-                                                <div style="max-height:220px; overflow-y:auto; border:1px solid var(--border-color); border-radius:6px;">
-                                                    <table style="width:100%; border-collapse:collapse; font-size:0.74rem;">
-                                                        <thead><tr style="text-align:left; background:var(--bg-surface); border-bottom:1px solid var(--border-color);"><th>Symbol</th><th>Close</th><th>20D High</th><th>200 EMA</th><th>Vol</th><th>Entry / Trigger</th><th>Initial SL</th><th>Action &amp; Reason</th></tr></thead>
-                                                        <tbody id="pq-pos-candidates-body"><tr><td colspan="8" style="color:var(--text-muted); padding:8px;">Loading...</td></tr></tbody>
-                                                    </table>
-                                                </div>
-                                            </div>
-                                            <div>
-                                                <div style="font-size:0.75rem; font-weight:700; margin-bottom:4px; color:#10b981;">2. Multi-Day Positional CNC Trades (Paper / Live)</div>
-                                                <div style="max-height:220px; overflow-y:auto; border:1px solid var(--border-color); border-radius:6px;">
-                                                    <table style="width:100%; border-collapse:collapse; font-size:0.74rem;">
-                                                        <thead><tr style="text-align:left; background:var(--bg-surface); border-bottom:1px solid var(--border-color);"><th>Symbol</th><th>Mode</th><th>Entry</th><th>Qty</th><th>LTP</th><th>Trailing SL</th><th>P&amp;L</th><th>Status</th></tr></thead>
-                                                        <tbody id="pq-pos-trades-body"><tr><td colspan="8" style="color:var(--text-muted); padding:8px;">Loading...</td></tr></tbody>
-                                                    </table>
-                                                </div>
+
+                                        <div>
+                                            <div style="font-size:0.75rem; font-weight:700; margin-bottom:6px; color:#10b981; text-transform:uppercase; letter-spacing:0.04em;">2. Multi-Day Positional CNC Trades (Paper / Live)</div>
+                                            <div class="options-table-wrapper" style="overflow-x:auto; max-height:280px;">
+                                                <table style="width:100%; border-collapse:collapse; font-size:0.75rem; text-align:left;">
+                                                    <thead>
+                                                        <tr style="border-bottom:1px solid var(--border-color); color:var(--text-muted); font-weight:700; text-transform:uppercase; font-size:0.625rem;">
+                                                            <th style="padding:8px 10px;">Symbol</th>
+                                                            <th style="padding:8px 10px; text-align:center;">Mode</th>
+                                                            <th style="padding:8px 10px; text-align:right;">Entry</th>
+                                                            <th style="padding:8px 10px; text-align:right;">Qty</th>
+                                                            <th style="padding:8px 10px; text-align:right;">LTP</th>
+                                                            <th style="padding:8px 10px; text-align:right;">Trailing SL</th>
+                                                            <th style="padding:8px 10px; text-align:right;">P&amp;L</th>
+                                                            <th style="padding:8px 10px; text-align:center;">Status</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody id="pq-pos-trades-body">
+                                                        <tr><td colspan="8" style="text-align:center; padding:1.2rem; color:var(--text-muted);">Loading positional CNC trades...</td></tr>
+                                                    </tbody>
+                                                </table>
                                             </div>
                                         </div>
                                     </div>
@@ -18694,6 +18717,9 @@
                     }
                 }
                 renderQuantScannerTable();
+                if (typeof loadProQuantPositional === 'function') {
+                    loadProQuantPositional(selectedDate);
+                }
                 if (typeof fetchScannerNotificationAlerts === 'function') {
                     fetchScannerNotificationAlerts();
                 }
@@ -18709,7 +18735,12 @@
                 btn.innerText = "⏳ Initiating Scan...";
             }
             try {
-                const res = await fetch('/api/scanner/run', { method: 'POST' });
+                const [res] = await Promise.all([
+                    fetch('/api/scanner/run', { method: 'POST' }),
+                    fetch('/api/pro-quant/positional/scan', { method: 'POST' }).then(r => r.json()).then(d => {
+                        if (typeof renderProQuantPositionalTables === 'function') renderProQuantPositionalTables(d);
+                    }).catch(() => {})
+                ]);
                 const data = await res.json();
                 if (data.success) {
                     let seconds = 0;
@@ -19642,7 +19673,12 @@
                 btn.innerText = "⏳ Initiating Scan...";
             }
             try {
-                const res = await fetch('/api/scanner/run', { method: 'POST' });
+                const [res] = await Promise.all([
+                    fetch('/api/scanner/run', { method: 'POST' }),
+                    fetch('/api/pro-quant/positional/scan', { method: 'POST' }).then(r => r.json()).then(d => {
+                        if (typeof renderProQuantPositionalTables === 'function') renderProQuantPositionalTables(d);
+                    }).catch(() => {})
+                ]);
                 const data = await res.json();
                 if (data.success) {
                     let seconds = 0;
@@ -25313,36 +25349,24 @@
             { key: "VOLUME_SPIKE", name: "Volume Spike (20D)", shortLabel: "VolSpike", desc: "Auto-select live 20-Day volume spike alerts for trading", defaultRank: 13, defaultShift: 0.0, defaultSize: 10 }
         ];
 
-        async function loadProQuantPositional() {
+        async function loadProQuantPositional(targetDate) {
             const cBox = document.getElementById('pq-pos-candidates-body');
             const tBox = document.getElementById('pq-pos-trades-body');
+            const badge = document.getElementById('pq-pos-date-badge');
             if (!cBox || !tBox) return;
-            try {
-                const res = await fetch('/api/pro-quant/positional');
-                const data = await res.json();
-                renderProQuantPositionalTables(data);
-            } catch (err) {
-                cBox.innerHTML = `<tr><td colspan="6" style="color:#ef4444; padding:6px;">Error: ${err.message}</td></tr>`;
+            const dateInput = document.getElementById('quant-scanner-date-input');
+            const selectedDate = targetDate !== undefined ? targetDate : (dateInput?.value || '');
+            if (badge) {
+                badge.textContent = selectedDate ? `Evaluating As-Of: ${selectedDate}` : 'Live / Latest Positional Scan';
             }
-        }
-
-        async function runProQuantPositionalScan() {
-            const btn = document.getElementById('pq-pos-scan-btn');
-            const cBox = document.getElementById('pq-pos-candidates-body');
-            if (btn) { btn.disabled = true; btn.textContent = '⏳ Scanning NSE Leaders...'; }
-            if (cBox) { cBox.innerHTML = '<tr><td colspan="6" style="color:var(--text-muted); padding:8px;">⏳ Fetching 1Y daily candles &amp; live quotes from Zerodha...</td></tr>'; }
+            cBox.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:1rem; color:var(--text-muted);">⏳ Loading positional data...</td></tr>';
             try {
-                const res = await fetch('/api/pro-quant/positional/scan', { method: 'POST' });
+                const url = selectedDate ? `/api/pro-quant/positional?date=${encodeURIComponent(selectedDate)}` : '/api/pro-quant/positional';
+                const res = await fetch(url);
                 const data = await res.json();
-                if (!res.ok || data.error) {
-                    if (cBox) cBox.innerHTML = `<tr><td colspan="6" style="color:#ef4444; padding:8px;">Scan Error: ${data.error || res.statusText}</td></tr>`;
-                    return;
-                }
                 renderProQuantPositionalTables(data);
             } catch (err) {
-                if (cBox) cBox.innerHTML = `<tr><td colspan="6" style="color:#ef4444; padding:8px;">Scan failed: ${err.message}</td></tr>`;
-            } finally {
-                if (btn) { btn.disabled = false; btn.textContent = '🔍 Run Positional Scan Now'; }
+                cBox.innerHTML = `<tr><td colspan="8" style="text-align:center; color:#ef4444; padding:1rem;">Error: ${err.message}</td></tr>`;
             }
         }
 
@@ -25353,36 +25377,57 @@
             const trades = (data && data.trades) ? data.trades : [];
             if (cBox) {
                 if (!cands.length) {
-                    cBox.innerHTML = '<tr><td colspan="8" style="color:var(--text-muted); padding:8px;">Click "Run Positional Scan Now" to evaluate Nifty 50 / F&amp;O leaders on 20D Breakout + 200 EMA.</td></tr>';
+                    cBox.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:1.2rem;">Click "Run Live Scan Now" or pick a date above to evaluate Positional 20D Breakout + 200 EMA stocks.</td></tr>';
                 } else {
                     cBox.innerHTML = cands.map(c => {
-                        let badge = '<span style="color:var(--text-muted);">⚪ SKIP</span>';
+                        let badge = '<span style="font-size:0.688rem; font-weight:700; padding:2px 6px; border-radius:4px; color:var(--text-muted); background:var(--bg-surface-hover); border:1px solid var(--border-color);">⚪ SKIP</span>';
                         if (c.qualified || c.trade_action === 'BUY_CNC') {
-                            badge = '<span style="color:#10b981; font-weight:800;">🟢 BUY CNC</span>';
+                            badge = '<span style="font-size:0.688rem; font-weight:800; padding:2px 6px; border-radius:4px; color:#10b981; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.35);">🟢 BUY CNC</span>';
                         } else if (c.trade_action === 'WATCH_BREAKOUT') {
-                            badge = '<span style="color:#f59e0b; font-weight:700;">⏳ WATCH</span>';
+                            badge = '<span style="font-size:0.688rem; font-weight:800; padding:2px 6px; border-radius:4px; color:#f59e0b; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.35);">⏳ WATCH</span>';
                         }
                         const entryVal = Number(c.suggested_entry || 0) > 0 ? `₹${Number(c.suggested_entry).toFixed(2)}` : '—';
                         const slVal = Number(c.suggested_sl || 0) > 0 ? `₹${Number(c.suggested_sl).toFixed(2)}` : '—';
-                        return `<tr style="border-bottom:1px solid var(--border-color);"><td><strong>${c.symbol}</strong></td><td>₹${Number(c.close||0).toFixed(2)}</td><td>₹${Number(c.high_20d||0).toFixed(2)}</td><td>₹${Number(c.ema_200||0).toFixed(2)}</td><td>${Number(c.volume_ratio||0).toFixed(2)}x</td><td><strong>${entryVal}</strong></td><td style="color:#ef4444;">${slVal}</td><td>${badge} <span style="font-size:0.7rem; color:var(--text-muted);">${c.reason||''}</span></td></tr>`;
+                        return `<tr style="border-bottom:1px solid var(--border-color); transition:background 0.15s;" onmouseover="this.style.background='var(--table-row-hover)'" onmouseout="this.style.background='transparent'">
+                            <td style="padding:8px 10px; font-weight:700; color:var(--text-primary);">${c.symbol}</td>
+                            <td style="padding:8px 10px; text-align:right; font-family:var(--font-mono);">₹${Number(c.close||0).toFixed(2)}</td>
+                            <td style="padding:8px 10px; text-align:right; font-family:var(--font-mono);">₹${Number(c.high_20d||0).toFixed(2)}</td>
+                            <td style="padding:8px 10px; text-align:right; font-family:var(--font-mono);">₹${Number(c.ema_200||0).toFixed(2)}</td>
+                            <td style="padding:8px 10px; text-align:right; font-family:var(--font-mono);">${Number(c.volume_ratio||0).toFixed(2)}x</td>
+                            <td style="padding:8px 10px; text-align:right; font-family:var(--font-mono); font-weight:700;">${entryVal}</td>
+                            <td style="padding:8px 10px; text-align:right; font-family:var(--font-mono); color:#ef4444; font-weight:700;">${slVal}</td>
+                            <td style="padding:8px 10px;">${badge} <span style="font-size:0.7rem; color:var(--text-muted); margin-left:4px;">${c.reason||''}</span></td>
+                        </tr>`;
                     }).join('');
                 }
             }
             if (tBox) {
                 if (!trades.length) {
-                    tBox.innerHTML = '<tr><td colspan="8" style="color:var(--text-muted); padding:8px;">No Positional CNC trades recorded yet.</td></tr>';
+                    tBox.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:1.2rem;">No Positional CNC trades recorded yet.</td></tr>';
                 } else {
                     tBox.innerHTML = trades.map(t => {
-                        const pnl = t.Status === 'CLOSED' || t.status === 'CLOSED' ? Number(t.RealizedPnL ?? t.realized_pnl ?? 0) : Number(t.UnrealizedPnL ?? t.unrealized_pnl ?? 0);
+                        const status = t.Status || t.status || 'OPEN';
+                        const pnl = status === 'CLOSED' ? Number(t.RealizedPnL ?? t.realized_pnl ?? 0) : Number(t.UnrealizedPnL ?? t.unrealized_pnl ?? 0);
                         const pnlColor = pnl >= 0 ? '#10b981' : '#ef4444';
                         const sym = t.Symbol || t.symbol;
-                        const mode = (t.PaperMode ?? t.paper_mode) ? 'PAPER' : 'LIVE';
+                        const isPaper = (t.PaperMode ?? t.paper_mode);
+                        const modeBadge = isPaper
+                            ? '<span style="font-size:0.688rem; font-weight:700; padding:2px 6px; border-radius:4px; color:#38bdf8; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.3);">PAPER</span>'
+                            : '<span style="font-size:0.688rem; font-weight:700; padding:2px 6px; border-radius:4px; color:#10b981; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3);">LIVE</span>';
                         const entry = Number(t.EntryPrice ?? t.entry_price ?? 0).toFixed(2);
                         const qty = t.Quantity ?? t.quantity ?? 0;
                         const cur = Number(t.CurrentPrice ?? t.current_price ?? 0).toFixed(2);
                         const tsl = Number(t.TrailingSL ?? t.trailing_sl ?? 0).toFixed(2);
-                        const status = t.Status || t.status || 'OPEN';
-                        return `<tr style="border-bottom:1px solid var(--border-color);"><td><strong>${sym}</strong></td><td>${mode}</td><td>₹${entry}</td><td>${qty}</td><td>₹${cur}</td><td>₹${tsl}</td><td style="color:${pnlColor}; font-weight:700;">₹${pnl.toFixed(2)}</td><td>${status}</td></tr>`;
+                        return `<tr style="border-bottom:1px solid var(--border-color); transition:background 0.15s;" onmouseover="this.style.background='var(--table-row-hover)'" onmouseout="this.style.background='transparent'">
+                            <td style="padding:8px 10px; font-weight:700; color:var(--text-primary);">${sym}</td>
+                            <td style="padding:8px 10px; text-align:center;">${modeBadge}</td>
+                            <td style="padding:8px 10px; text-align:right; font-family:var(--font-mono);">₹${entry}</td>
+                            <td style="padding:8px 10px; text-align:right; font-family:var(--font-mono);">${qty}</td>
+                            <td style="padding:8px 10px; text-align:right; font-family:var(--font-mono);">₹${cur}</td>
+                            <td style="padding:8px 10px; text-align:right; font-family:var(--font-mono); color:#f59e0b; font-weight:700;">₹${tsl}</td>
+                            <td style="padding:8px 10px; text-align:right; font-family:var(--font-mono); color:${pnlColor}; font-weight:800;">₹${pnl.toFixed(2)}</td>
+                            <td style="padding:8px 10px; text-align:center; font-weight:700;">${status}</td>
+                        </tr>`;
                     }).join('');
                 }
             }
