@@ -713,6 +713,7 @@ In fast-moving markets or sudden candle spikes where candidate SL falls at or be
 | `OPTIONS_SL_BUFFER_TICKS` | `2` | Direction-aware live market SL buffer ticks (2 ticks = ₹0.10) |
 | `OPTIONS_TRAIL_SL_BUFFER_TICKS` | `30` | SuperTrend option price chart trailing SL buffer ticks (30 ticks = ₹1.50) |
 | `OPTIONS_MASTER_CANDLE_BUFFER_TICKS` | `0` | Spot price buffer ticks above High / below Low on Master Candle breakout (0 = exact High/Low, 1 tick = ₹0.05) |
+| `OPTIONS_ENABLE_INDEX_OI` | `false` | Confirm 5m Option SuperTrend entries using 100-pt box & 3-Strike Change in OI instead of waiting for Master Candle breakout |
 | `OPTIONS_LIVE_TRADING` | `false` | Enable live option execution on Zerodha exchange |
 | `AUTO_SQUARE_OFF_TIME` | `15:15:00` | Dynamic market-close hard square-off time (IST) for equity |
 | `ENTRY_LIMIT_MODE` | `DIRECT_LIMIT` | Execution entry mode (`DIRECT_LIMIT`, `RETEST_BAND`, or `MARKET`). Mutually exclusive active mode configured via UI |

@@ -3362,6 +3362,7 @@ func (tb *TradingBot) runOptionsBotLoop(loc *time.Location) {
 	}
 
 	lastSeenDay := time.Now().In(loc).Format("2006-01-02")
+	lastIndexOIEvalCandle := make(map[string]time.Time)
 
 	for {
 		select {
@@ -3452,6 +3453,11 @@ func (tb *TradingBot) runOptionsBotLoop(loc *time.Location) {
 					masterBufTicks = idxCfg.MasterCandleBufferTicks
 				} else if mgr.MasterCandleBufferTicks() >= 0 {
 					masterBufTicks = mgr.MasterCandleBufferTicks()
+				}
+
+				enableIndexOI := tb.cfg.Options.EnableIndexOI
+				if idxCfg != nil {
+					enableIndexOI = idxCfg.EnableIndexOI
 				}
 
 				nowSecOfDay := nowIST.Hour()*3600 + nowIST.Minute()*60 + nowIST.Second()
@@ -3814,7 +3820,54 @@ func (tb *TradingBot) runOptionsBotLoop(loc *time.Location) {
 
 					if !isPastLastNewTradeTime {
 						lastCompletedCandle := completedCandles[len(completedCandles)-1]
-						if action == "OPEN_INITIAL" || action == "REVERSAL" {
+						if enableIndexOI {
+							if mgr.HasPendingBreakout() {
+								mgr.CancelPendingBreakout("INDEX_OI_MODE")
+							}
+							if !hasActive && (action == "OPEN_INITIAL" || action == "REVERSAL") {
+								if !lastIndexOIEvalCandle[spec.Name].Equal(lastCompletedCandle.Time) {
+									lastIndexOIEvalCandle[spec.Name] = lastCompletedCandle.Time
+									spotLTP := tb.getIndexSpotLTP(spec, completedCandles)
+									if spotLTP > 0 {
+										lowerStrike, upperStrike := resolve100PtStrikeBox(spotLTP, res.Trend, 100.0)
+										oiPassed := false
+										oiReason := "oiDeltaBuffer uninitialized"
+										var oiSum3, oiLatest int64
+										if tb.oiDeltaBuffer != nil {
+											oiPassed, oiReason, oiSum3, oiLatest = tb.oiDeltaBuffer.EvaluateThreeStrikeOIFilter(
+												spec.Name, lowerStrike, upperStrike, 0, nowIST, res.Trend,
+											)
+										}
+										if oiPassed {
+											entryQty := qty
+											if entryQty <= 0 {
+												entryQty = spec.BaseLotSize * mgr.GetMultiplier()
+											}
+											if tb.executeOptionsSuperTrendEntry(
+												spec, mgr, strikeSelector, optionsExec,
+												spotLTP, res.Trend, action, entryQty,
+												targetPrem, expiryType, nextMonthDays, candidatePoolSize,
+												isIndexLive, nowIST, "[INDEX_OI_CONFIRMED ENTRY]",
+											) {
+												hasActive = true
+											}
+										} else {
+											tb.logger.Info("[INDEX_OI_FILTER_SKIP] 5m SuperTrend aligned but 3-Strike Change in OI condition not met", map[string]interface{}{
+												"index":        spec.Name,
+												"trend":        res.Trend,
+												"action":       action,
+												"spot_ltp":     spotLTP,
+												"lower_strike": lowerStrike,
+												"upper_strike": upperStrike,
+												"oi_sum3":      oiSum3,
+												"oi_latest":    oiLatest,
+												"reason":       oiReason,
+											})
+										}
+									}
+								}
+							}
+						} else if action == "OPEN_INITIAL" || action == "REVERSAL" {
 							lotMult := 1
 							if spec.BaseLotSize > 0 && qty >= spec.BaseLotSize {
 								lotMult = qty / spec.BaseLotSize
@@ -3845,7 +3898,7 @@ func (tb *TradingBot) runOptionsBotLoop(loc *time.Location) {
 
 				// Startup recovery: Only auto-arm OPEN_INITIAL on startup if this index has NOT traded yet today
 				// (GetTradesToday() == 0). Mid-day deployment restarts after an SL/manual/closed trade wait for a fresh 5m signal.
-				if !isBeforeMarketOpen && !isEOD && !isPastLastNewTradeTime && !hasActive && !mgr.HasPendingBreakout() && !mgr.IsAwaitingReversal() && mgr.GetTradesToday() == 0 {
+				if !enableIndexOI && !isBeforeMarketOpen && !isEOD && !isPastLastNewTradeTime && !hasActive && !mgr.HasPendingBreakout() && !mgr.IsAwaitingReversal() && mgr.GetTradesToday() == 0 {
 					if res.Trend == "BULLISH" || res.Trend == "BEARISH" {
 						lastCompletedCandle := completedCandles[len(completedCandles)-1]
 						lotMult := mgr.GetMultiplier()
@@ -3855,27 +3908,8 @@ func (tb *TradingBot) runOptionsBotLoop(loc *time.Location) {
 				}
 
 				// Real-time evaluation of pending Master Candle breakout on live spot price
-				if !isBeforeMarketOpen && !isEOD && !isPastLastNewTradeTime && !hasActive && mgr.HasPendingBreakout() {
-					spotLTP := 0.0
-					if tb.ticker != nil {
-						if tick := tb.ticker.GetLatestTick(spec.SpotToken); tick != nil && tick.LTP > 0 {
-							spotLTP = tick.LTP
-						} else {
-							// Ensure spot token is actively subscribed on ticker if tick was missing
-							_ = tb.ticker.Subscribe([]int64{spec.SpotToken})
-						}
-					}
-					if spotLTP <= 0 && tb.kiteClient != nil {
-						quoteKey := spec.SpotQuoteKey()
-						if quotes, err := tb.kiteClient.GetQuote(quoteKey); err == nil {
-							if q, ok := quotes[quoteKey]; ok && q.LastPrice > 0 {
-								spotLTP = q.LastPrice
-							}
-						}
-					}
-					if spotLTP <= 0 && len(completedCandles) > 0 {
-						spotLTP = completedCandles[len(completedCandles)-1].Close
-					}
+				if !enableIndexOI && !isBeforeMarketOpen && !isEOD && !isPastLastNewTradeTime && !hasActive && mgr.HasPendingBreakout() {
+					spotLTP := tb.getIndexSpotLTP(spec, completedCandles)
 
 					if spotLTP > 0 {
 						pb := mgr.GetPendingBreakout()
@@ -3884,58 +3918,13 @@ func (tb *TradingBot) runOptionsBotLoop(loc *time.Location) {
 							if trend == "" {
 								trend = res.Trend
 							}
-							strikeRes, err := strikeSelector.SelectStrikeByTargetPremium(
-								spec.Name, spotLTP, trend,
-								targetPrem, expiryType, nextMonthDays,
-								tb.kiteClient, candidatePoolSize,
-							)
-							if err != nil {
-								tb.logger.Error("Failed to select OTM strike on breakout", map[string]interface{}{"index": spec.Name, "error": err.Error()})
-							} else {
-								realOptionPremium := strikeRes.SelectedLTP
-								if tb.kiteClient != nil {
-									quoteKey := strikeRes.Exchange + ":" + strikeRes.OptionSymbol
-									if quotes, err := tb.kiteClient.GetQuote(quoteKey); err == nil && len(quotes) > 0 {
-										if q, ok := quotes[quoteKey]; ok && q.LastPrice > 0 {
-											realOptionPremium = q.LastPrice
-											tb.logger.Info("Fetched 100% real live Zerodha option market price on breakout", map[string]interface{}{"index": spec.Name, "quote_key": quoteKey, "live_price": realOptionPremium, "is_live": isIndexLive})
-										}
-									} else if isIndexLive {
-										tb.logger.Error("Failed to fetch live Zerodha option market quote in LIVE mode - trade aborted", map[string]interface{}{"error": err, "quote_key": quoteKey})
-									}
-								} else if isIndexLive {
-									tb.logger.Error("Zerodha Kite client uninitialized in LIVE mode - trade aborted", map[string]interface{}{"index": spec.Name, "symbol": strikeRes.OptionSymbol})
-								}
-
-								if realOptionPremium > 0 {
-									orderID, fillPrice, err := optionsExec.ExecuteOptionOrder(strikeRes.OptionSymbol, "SELL", breakoutQty, realOptionPremium, strikeRes.Exchange, isIndexLive)
-									if err != nil {
-										tb.logger.Error("Failed to execute option order on breakout", map[string]interface{}{"error": err.Error(), "symbol": strikeRes.OptionSymbol})
-									} else {
-										mgr.OnTradeOpened(orderID, strikeRes.OptionSymbol, strikeRes.OptionType, breakoutQty, fillPrice, strikeRes.ExpiryDate, nowIST)
-										slTriggerPrice := mgr.CalculateSLPrice(fillPrice)
-										slOrderID, _ := optionsExec.PlaceOptionSLOrder(strikeRes.OptionSymbol, breakoutQty, slTriggerPrice, strikeRes.Exchange, isIndexLive)
-										if slOrderID != "" {
-											mgr.SetSLOrderID(slOrderID)
-										}
-										if tb.db != nil {
-											_ = tb.db.SaveOpenPosition(tb.ctx, orderID, strikeRes.OptionSymbol, breakoutQty, fillPrice, "SELL", slTriggerPrice, "OPTIONS_SUPERTREND", slOrderID)
-										}
-										_ = mgr.SaveState(tb.ctx)
-										hasActive = true
-										tb.logger.Info("[MASTER CANDLE BREAKOUT ENTRY] Entered options position on breakout", map[string]interface{}{
-											"index":      spec.Name,
-											"symbol":     strikeRes.OptionSymbol,
-											"spot_ltp":   spotLTP,
-											"fill_price": fillPrice,
-											"qty":        breakoutQty,
-											"action":     breakoutAct,
-											"is_live":    isIndexLive,
-										})
-									}
-								} else {
-									tb.logger.Warn("Option strike real market quote unavailable or zero - trade entry aborted", map[string]interface{}{"index": spec.Name, "symbol": strikeRes.OptionSymbol})
-								}
+							if tb.executeOptionsSuperTrendEntry(
+								spec, mgr, strikeSelector, optionsExec,
+								spotLTP, trend, breakoutAct, breakoutQty,
+								targetPrem, expiryType, nextMonthDays, candidatePoolSize,
+								isIndexLive, nowIST, "[MASTER CANDLE BREAKOUT ENTRY]",
+							) {
+								hasActive = true
 							}
 						}
 					}
@@ -3943,6 +3932,120 @@ func (tb *TradingBot) runOptionsBotLoop(loc *time.Location) {
 			}
 		}
 	}
+}
+
+// resolve100PtStrikeBox returns the surrounding [lower, upper] strike levels around spot for a given step (default 100),
+// matching the OIBreakout 100-pt box selection rules (including exact multiples of step).
+func resolve100PtStrikeBox(spot float64, trend string, step float64) (float64, float64) {
+	if step <= 0 {
+		step = 100.0
+	}
+	if math.Abs(math.Mod(spot, step)) < 1e-6 {
+		if strings.EqualFold(trend, "BEARISH") {
+			return spot - step, spot
+		}
+		return spot, spot + step
+	}
+	lower := math.Floor(spot/step) * step
+	return lower, lower + step
+}
+
+func (tb *TradingBot) getIndexSpotLTP(spec *data.IndexSpec, fallbackCandles []data.Candle) float64 {
+	spotLTP := 0.0
+	if tb.ticker != nil {
+		if tick := tb.ticker.GetLatestTick(spec.SpotToken); tick != nil && tick.LTP > 0 {
+			spotLTP = tick.LTP
+		} else {
+			_ = tb.ticker.Subscribe([]int64{spec.SpotToken})
+		}
+	}
+	if spotLTP <= 0 && tb.kiteClient != nil {
+		quoteKey := spec.SpotQuoteKey()
+		if quotes, err := tb.kiteClient.GetQuote(quoteKey); err == nil {
+			if q, ok := quotes[quoteKey]; ok && q.LastPrice > 0 {
+				spotLTP = q.LastPrice
+			}
+		}
+	}
+	if spotLTP <= 0 && len(fallbackCandles) > 0 {
+		spotLTP = fallbackCandles[len(fallbackCandles)-1].Close
+	}
+	return spotLTP
+}
+
+func (tb *TradingBot) executeOptionsSuperTrendEntry(
+	spec *data.IndexSpec,
+	mgr *risk.OptionsPositionManager,
+	strikeSelector *selection.OptionStrikeSelector,
+	optionsExec *execution.OptionsExecutor,
+	spotLTP float64,
+	trend, action string,
+	qty int,
+	targetPrem float64,
+	expiryType string,
+	nextMonthDays, candidatePoolSize int,
+	isIndexLive bool,
+	nowIST time.Time,
+	triggerLabel string,
+) bool {
+	strikeRes, err := strikeSelector.SelectStrikeByTargetPremium(
+		spec.Name, spotLTP, trend,
+		targetPrem, expiryType, nextMonthDays,
+		tb.kiteClient, candidatePoolSize,
+	)
+	if err != nil {
+		tb.logger.Error("Failed to select OTM strike on entry", map[string]interface{}{"index": spec.Name, "error": err.Error()})
+		return false
+	}
+
+	realOptionPremium := strikeRes.SelectedLTP
+	if tb.kiteClient != nil {
+		quoteKey := strikeRes.Exchange + ":" + strikeRes.OptionSymbol
+		if quotes, err := tb.kiteClient.GetQuote(quoteKey); err == nil && len(quotes) > 0 {
+			if q, ok := quotes[quoteKey]; ok && q.LastPrice > 0 {
+				realOptionPremium = q.LastPrice
+				tb.logger.Info("Fetched 100% real live Zerodha option market price on entry", map[string]interface{}{"index": spec.Name, "quote_key": quoteKey, "live_price": realOptionPremium, "is_live": isIndexLive})
+			}
+		} else if isIndexLive {
+			tb.logger.Error("Failed to fetch live Zerodha option market quote in LIVE mode - trade aborted", map[string]interface{}{"error": err, "quote_key": quoteKey})
+			return false
+		}
+	} else if isIndexLive {
+		tb.logger.Error("Zerodha Kite client uninitialized in LIVE mode - trade aborted", map[string]interface{}{"index": spec.Name, "symbol": strikeRes.OptionSymbol})
+		return false
+	}
+
+	if realOptionPremium <= 0 {
+		tb.logger.Warn("Option strike real market quote unavailable or zero - trade entry aborted", map[string]interface{}{"index": spec.Name, "symbol": strikeRes.OptionSymbol})
+		return false
+	}
+
+	orderID, fillPrice, err := optionsExec.ExecuteOptionOrder(strikeRes.OptionSymbol, "SELL", qty, realOptionPremium, strikeRes.Exchange, isIndexLive)
+	if err != nil {
+		tb.logger.Error("Failed to execute option order on entry", map[string]interface{}{"error": err.Error(), "symbol": strikeRes.OptionSymbol})
+		return false
+	}
+
+	mgr.OnTradeOpened(orderID, strikeRes.OptionSymbol, strikeRes.OptionType, qty, fillPrice, strikeRes.ExpiryDate, nowIST)
+	slTriggerPrice := mgr.CalculateSLPrice(fillPrice)
+	slOrderID, _ := optionsExec.PlaceOptionSLOrder(strikeRes.OptionSymbol, qty, slTriggerPrice, strikeRes.Exchange, isIndexLive)
+	if slOrderID != "" {
+		mgr.SetSLOrderID(slOrderID)
+	}
+	if tb.db != nil {
+		_ = tb.db.SaveOpenPosition(tb.ctx, orderID, strikeRes.OptionSymbol, qty, fillPrice, "SELL", slTriggerPrice, "OPTIONS_SUPERTREND", slOrderID)
+	}
+	_ = mgr.SaveState(tb.ctx)
+	tb.logger.Info(triggerLabel+" Entered options position", map[string]interface{}{
+		"index":      spec.Name,
+		"symbol":     strikeRes.OptionSymbol,
+		"spot_ltp":   spotLTP,
+		"fill_price": fillPrice,
+		"qty":        qty,
+		"action":     action,
+		"is_live":    isIndexLive,
+	})
+	return true
 }
 
 // monitoringLoop handles health checks and P&L logging

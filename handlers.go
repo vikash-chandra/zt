@@ -3577,6 +3577,7 @@ func (tb *TradingBot) handleOptionsState(w http.ResponseWriter, r *http.Request)
 	status["trail_sl_buffer_ticks"] = tb.cfg.Options.TrailSLBufferTicks
 	status["sl_buffer_ticks"] = tb.cfg.Options.SLBufferTicks
 	status["master_candle_buffer_ticks"] = tb.cfg.Options.MasterCandleBufferTicks
+	status["enable_index_oi"] = tb.cfg.Options.EnableIndexOI
 	if tb.db != nil {
 		if dbCfg, err := tb.db.GetOptionsIndexConfig(tb.ctx, spec.Name); err == nil && dbCfg != nil {
 			if dbCfg.TrailSLBufferTicks > 0 {
@@ -3597,6 +3598,7 @@ func (tb *TradingBot) handleOptionsState(w http.ResponseWriter, r *http.Request)
 			}
 			status["live_trading"] = dbCfg.IsLive
 			status["is_active"] = dbCfg.IsActive
+			status["enable_index_oi"] = dbCfg.EnableIndexOI
 			if dbCfg.TargetEntryPremium > 0 {
 				status["target_entry_premium"] = dbCfg.TargetEntryPremium
 			}

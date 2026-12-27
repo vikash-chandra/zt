@@ -1636,6 +1636,7 @@ type OptionsIndexConfig struct {
 	OIAutoSquareOffTime      string    `json:"oi_auto_square_off_time"`
 	OILimitBufferPct         float64   `json:"oi_limit_buffer_pct"`
 	OIMaxOrderRetries        int       `json:"oi_max_order_retries"`
+	EnableIndexOI            bool      `json:"enable_index_oi"`
 	CreatedAt                time.Time `json:"created_at"`
 	UpdatedAt                time.Time `json:"updated_at"`
 }
@@ -1689,6 +1690,7 @@ const optionsIndexConfigSelectCols = `
 	COALESCE(oi_auto_square_off_time, '15:15:00'),
 	COALESCE(oi_limit_buffer_pct, 5.0),
 	COALESCE(oi_max_order_retries, 10),
+	COALESCE(enable_index_oi, FALSE),
 	created_at, updated_at`
 
 func scanOptionsIndexConfig(row interface{ Scan(dest ...interface{}) error }) (OptionsIndexConfig, error) {
@@ -1713,6 +1715,7 @@ func scanOptionsIndexConfig(row interface{ Scan(dest ...interface{}) error }) (O
 		&cfg.MaxOrderRetries, &cfg.OIBaseLotSize, &cfg.OIMaxTradesPerDay, &cfg.OIExpiryType,
 		&cfg.OINextMonthDays, &cfg.OITradeStartTime, &cfg.OILastNewTradeTime, &cfg.OIAutoSquareOffTime,
 		&cfg.OILimitBufferPct, &cfg.OIMaxOrderRetries,
+		&cfg.EnableIndexOI,
 		&cfg.CreatedAt, &cfg.UpdatedAt,
 	)
 	return cfg, err
@@ -1790,7 +1793,7 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 			oi_time_stop_min, oi_reentry_cooldown_candles,
 			max_order_retries, oi_base_lot_size, oi_max_trades_per_day, oi_expiry_type,
 			oi_next_month_days, oi_trade_start_time, oi_last_new_trade_time, oi_auto_square_off_time,
-			oi_limit_buffer_pct, oi_max_order_retries,
+			oi_limit_buffer_pct, oi_max_order_retries, enable_index_oi,
 			updated_at
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
@@ -1799,7 +1802,7 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 			$31, $32, $33, $34, $35, $36, $37, $38, $39, $40,
 			$41, $42, $43, $44, $45, $46, $47, $48, $49, $50,
 			$51, $52, $53, $54, $55, $56, $57, $58, $59, $60,
-			$61, $62, $63, $64, $65, $66, NOW()
+			$61, $62, $63, $64, $65, $66, $67, NOW()
 		)
 		ON CONFLICT (index_symbol) DO UPDATE SET
 			is_active = EXCLUDED.is_active,
@@ -1867,6 +1870,7 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 			oi_auto_square_off_time = EXCLUDED.oi_auto_square_off_time,
 			oi_limit_buffer_pct = EXCLUDED.oi_limit_buffer_pct,
 			oi_max_order_retries = EXCLUDED.oi_max_order_retries,
+			enable_index_oi = EXCLUDED.enable_index_oi,
 			updated_at = NOW()
 	`
 	stmt, err := tx.PrepareContext(ctx, query)
@@ -2002,7 +2006,7 @@ func (d *Database) SaveOptionsIndexConfigsBatch(ctx context.Context, cfgs []Opti
 			cfg.OITimeStopMin, cfg.OIReentryCooldownCandles,
 			cfg.MaxOrderRetries, cfg.OIBaseLotSize, cfg.OIMaxTradesPerDay, cfg.OIExpiryType,
 			cfg.OINextMonthDays, cfg.OITradeStartTime, cfg.OILastNewTradeTime, cfg.OIAutoSquareOffTime,
-			cfg.OILimitBufferPct, cfg.OIMaxOrderRetries,
+			cfg.OILimitBufferPct, cfg.OIMaxOrderRetries, cfg.EnableIndexOI,
 		); err != nil {
 			return fmt.Errorf("failed to save options config for %s: %w", cfg.IndexSymbol, err)
 		}

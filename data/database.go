@@ -714,6 +714,7 @@ func (d *Database) InitSchema() error {
 	_, _ = d.conn.Exec("ALTER TABLE options_index_configs ADD COLUMN IF NOT EXISTS oi_auto_square_off_time VARCHAR(16) DEFAULT '15:15:00'")
 	_, _ = d.conn.Exec("ALTER TABLE options_index_configs ADD COLUMN IF NOT EXISTS oi_limit_buffer_pct DOUBLE PRECISION DEFAULT 5.0")
 	_, _ = d.conn.Exec("ALTER TABLE options_index_configs ADD COLUMN IF NOT EXISTS oi_max_order_retries INT DEFAULT 10")
+	_, _ = d.conn.Exec("ALTER TABLE options_index_configs ADD COLUMN IF NOT EXISTS enable_index_oi BOOLEAN DEFAULT FALSE")
 	_, _ = d.conn.Exec("UPDATE options_index_configs SET oi_expiry_type = 'MONTHLY' WHERE index_symbol = 'MIDCPNIFTY' AND oi_expiry_type = 'WEEKLY'")
 	_, _ = d.conn.Exec("UPDATE options_index_configs SET expiry_type = 'MONTHLY' WHERE index_symbol = 'MIDCPNIFTY' AND expiry_type = 'WEEKLY'")
 	_, _ = d.conn.Exec("ALTER TABLE orders ALTER COLUMN symbol TYPE VARCHAR(64)")

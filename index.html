@@ -8427,6 +8427,9 @@
                                             <span id="opt-tab-trail-badge"
                                                 style="font-size: 0.688rem; font-weight: 800; padding: 0.15rem 0.5rem; border-radius: 4px; background: rgba(56,189,248,0.15); color: #38bdf8; border: 1px solid rgba(56,189,248,0.3);">🎯
                                                 TRAILING SL: 20% (5M CLOSE)</span>
+                                            <span id="opt-tab-indexoi-badge"
+                                                style="font-size: 0.688rem; font-weight: 800; padding: 0.15rem 0.5rem; border-radius: 4px; background: rgba(148,163,184,0.12); color: var(--text-muted); border: 1px solid var(--border-color);">📊
+                                                IndexOI: OFF</span>
                                         </div>
 
                                         <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
@@ -20391,6 +20394,20 @@
                     .then(st => {
                         window.currentOptionsState = st;
                         updateOptionsModeUI(st.live_trading, st.trade_mode, st.live_indices);
+                        const idxOiBadge = document.getElementById('opt-tab-indexoi-badge');
+                        if (idxOiBadge) {
+                            if (st.enable_index_oi) {
+                                idxOiBadge.textContent = '📊 IndexOI: ON';
+                                idxOiBadge.style.background = 'rgba(16,185,129,0.15)';
+                                idxOiBadge.style.color = '#10b981';
+                                idxOiBadge.style.borderColor = 'rgba(16,185,129,0.35)';
+                            } else {
+                                idxOiBadge.textContent = '📊 IndexOI: OFF';
+                                idxOiBadge.style.background = 'rgba(148,163,184,0.12)';
+                                idxOiBadge.style.color = 'var(--text-muted)';
+                                idxOiBadge.style.borderColor = 'var(--border-color)';
+                            }
+                        }
 
                         const trendEl = document.getElementById('opt-tab-trend');
                         if (trendEl) {
@@ -24973,6 +24990,8 @@
             document.getElementById('opt-current-index-title').textContent = cfg.index_symbol;
             document.getElementById('opt-is-active').checked = !!cfg.is_active;
             document.getElementById('opt-is-live').checked = !!cfg.is_live;
+            const optEnableIndexOIEl = document.getElementById('opt-enable-index-oi');
+            if (optEnableIndexOIEl) optEnableIndexOIEl.checked = !!cfg.enable_index_oi;
 
             const baseLotEl = document.getElementById('opt-base-lot');
             if (baseLotEl) {
@@ -25242,6 +25261,8 @@
             const defLot = getDefaultLotSize(cfg.index_symbol);
             cfg.is_active = document.getElementById('opt-is-active').checked;
             cfg.is_live = document.getElementById('opt-is-live').checked;
+            const optEnableIndexOIElCollect = document.getElementById('opt-enable-index-oi');
+            if (optEnableIndexOIElCollect) cfg.enable_index_oi = optEnableIndexOIElCollect.checked;
 
             const parseNumVal = (el, def) => {
                 if (!el || el.value === undefined || el.value.trim() === '') return def;
@@ -29369,6 +29390,16 @@ Key Takeaway: Even though HINDALCO had a higher individual gain (+1.5%), INFY is
                                         </div>
                                         <label class="kite-switch">
                                             <input type="checkbox" id="opt-is-live">
+                                            <span class="kite-slider"></span>
+                                        </label>
+                                    </div>
+                                    <div class="kite-form-row">
+                                        <div class="row-text">
+                                            <span class="row-label">Enable IndexOI</span>
+                                            <span class="row-subtext">Confirm 5m SuperTrend entry with 100-pt 3-Strike Change in OI instead of Master Candle breakout</span>
+                                        </div>
+                                        <label class="kite-switch">
+                                            <input type="checkbox" id="opt-enable-index-oi">
                                             <span class="kite-slider"></span>
                                         </label>
                                     </div>

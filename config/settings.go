@@ -252,6 +252,7 @@ type OptionsConfig struct {
 	TrailSLBufferTicks      int
 	SLBufferTicks           int
 	MasterCandleBufferTicks int
+	EnableIndexOI           bool
 	LimitBufferPct          float64
 	MaxTradesPerDay         int
 	MaxOrderRetries         int
@@ -525,6 +526,7 @@ func Load() (*Settings, error) {
 			TrailSLBufferTicks:       getEnvOrDefaultInt("OPTIONS_TRAIL_SL_BUFFER_TICKS", 30),
 			SLBufferTicks:            getEnvOrDefaultInt("OPTIONS_SL_BUFFER_TICKS", 2),
 			MasterCandleBufferTicks:  getEnvOrDefaultInt("OPTIONS_MASTER_CANDLE_BUFFER_TICKS", 0),
+			EnableIndexOI:            getEnvOrDefaultBool("OPTIONS_ENABLE_INDEX_OI", false),
 			LimitBufferPct:           getEnvOrDefaultFloat("OPTIONS_LIMIT_BUFFER_PCT", 5.0),
 			MaxTradesPerDay:          getEnvOrDefaultInt("OPTIONS_MAX_TRADES_PER_DAY", 10),
 			StrikeCandidatePoolSize:  getEnvOrDefaultInt("OPTIONS_STRIKE_CANDIDATE_POOL_SIZE", 25),
